@@ -1,0 +1,53 @@
+# Concepts
+
+Short theory per module. Each bullet is one idea.
+
+## 1. Honeypots
+
+- A honeypot is a system with no real users, so any interaction with it is suspicious by definition.
+- Low-interaction: fakes a banner or login prompt. Cheap and safe, but a skilled attacker spots it fast.
+- High-interaction: a real OS the attacker can use. Rich data, but a real compromise you must contain.
+- Value: very few false alarms, early warning, and real attacker input (usernames, commands, tools).
+- Typical flow: scan for open ports, grab the banner, try default credentials, run a download command.
+- A honeypot does not stop attacks. It tells you they are happening.
+
+## 2. State change detection
+
+- State: the facts that describe a system at a moment, here the file names and SHA-256 hashes in one directory.
+- Baseline: a saved state you trust, taken when the system is known good.
+- Detection: compare current state to the baseline; differences are created, modified, or deleted files.
+- False positive: an alert for a harmless change, for example a legitimate config edit.
+- False negative: a harmful change with no alert, for example a change made and reverted between two scans.
+- Tuning trades one for the other. More sensitivity means more false positives.
+
+## 3. Event pipeline
+
+- Event-driven: producers emit facts, consumers react, and neither needs to know the other.
+- Central collection lets you correlate: one IP touching the honeypot and then a file change is a story.
+- At-least-once delivery plus an idempotency key (the event UUID) gives "each event stored once".
+- Validate on both sides. The agent validates to catch bugs; the server validates because clients lie.
+
+## 4. Vulnerability intelligence and probes
+
+- Port scan: which ports are open. Vulnerability scan: which known weaknesses the services likely have.
+- CVE: a public ID for one vulnerability, for example `CVE-2024-6387` (OpenSSH "regreSSHion").
+- CVSS: a 0.0 to 10.0 severity score. It measures technical severity, not your actual risk.
+- NVD: NIST's database that adds CVSS scores and affected product data (CPE) to CVEs.
+- CISA KEV: a list of CVEs known to be exploited in the wild. A strong "patch this first" signal.
+- Vulnerability assessment finds and ranks likely weaknesses. Penetration testing tries to exploit them, with written permission.
+- Version matching from banners is a guess: vendors backport fixes without changing the version string.
+
+## 5. AI security analysis
+
+- An AI agent is an LLM in a loop that can call tools and read their results.
+- Tool calling: the model returns a structured request ("call `get_events` with ip=..."), your code decides whether to run it.
+- Deterministic rules are repeatable and auditable. LLMs are good at summarizing and explaining, not at being consistent.
+- Event text is attacker-controlled, so it can carry prompt injection. Treat model output as a suggestion.
+- Human-in-the-loop: the AI recommends, a person decides and acts.
+
+## 6. Agent management
+
+- Agents push to the server, so the server never needs to reach into agent machines.
+- Heartbeats tell the server an agent is alive. Missing heartbeats mark it disconnected, not "safe".
+- Authentication: who is this agent. Authorization: what may it do, here only write its own events.
+- Observability: logs, counts per type, and last-seen time per agent answer "is the system working?"

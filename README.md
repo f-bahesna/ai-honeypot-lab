@@ -1,0 +1,100 @@
+# ai-honeypot-lab
+
+A small, runnable Go project that teaches how honeypots, file integrity monitoring, vulnerability intelligence and AI-assisted analysis fit together.
+It is a learning lab, not a security product.
+
+> **Status:** Phase 1 of 7 done (foundation: event contract, loopback-only API, Docker setup).
+> See [docs/learning-path.md](docs/learning-path.md) for what each phase adds.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  A["honeypot-agent<br/>fake SSH/HTTP + file monitor"] -- "events (REST, token)" --> API["api<br/>validate, store, analyze"]
+  P["security-probe<br/>local targets only"] -- findings --> API
+  API --> DB[("PostgreSQL")]
+  API -- "summaries only" --> L["LLM<br/>mock by default"]
+```
+
+Details, component list and trade-offs: [docs/architecture.md](docs/architecture.md).
+
+## Prerequisites
+
+- Go 1.25+
+- Docker with Compose v2 (or Podman with `COMPOSE="podman compose"`), only for `make up`
+- `curl`
+
+## Quick start
+
+```bash
+make test        # run all tests
+make run-api     # start the API on 127.0.0.1:8080 (Ctrl+C to stop)
+make health      # in a second terminal
+```
+
+Expected output of `make health`:
+
+```json
+{"status":"ok","time":"2026-12-20T10:00:00Z","version":"dev"}
+```
+
+With Docker (API + PostgreSQL, both isolated):
+
+```bash
+make up          # creates .env from .env.example on first run
+make health
+make down
+```
+
+## Modules
+
+| # | Module | Phase | Status |
+|---|---|---|---|
+| 0 | Foundation: event contract, safe defaults | 1 | Done |
+| 1 | Honeypot fundamentals | 2 | Planned |
+| 2 | State change detection | 3 | Planned |
+| 3 | Security event pipeline | 4 | Planned |
+| 4 | Vulnerability intelligence + safe probe | 5 | Planned |
+| 5 | AI security analyzer | 6 | Planned |
+| 6 | Centralized agent management | 4, 7 | Planned |
+
+Theory: [docs/concepts.md](docs/concepts.md).
+Security assumptions: [docs/security-model.md](docs/security-model.md).
+
+## Commands
+
+Run `make` to list them all.
+
+| Command | What it does |
+|---|---|
+| `make test` | Full test suite with the race detector |
+| `make cover` | Tests with a coverage total |
+| `make lint` | `gofmt` check and `go vet` |
+| `make up` / `make down` | Start / stop the Docker lab |
+| `make psql` | SQL shell inside the Postgres container |
+| `make clean` | Stop the lab and delete its data |
+
+## Example event
+
+```json
+{
+  "id": "0b6f6f1e-2d1a-4c3b-8e7f-1a2b3c4d5e02",
+  "agent_id": "honeypot-01",
+  "type": "honeypot.auth_attempt",
+  "severity": "medium",
+  "source": "honeypot:ssh",
+  "occurred_at": "2026-12-20T08:00:03Z",
+  "summary": "login attempt user=root",
+  "attributes": { "remote_ip": "172.28.0.5", "username": "root" }
+}
+```
+
+More in [examples/sample-events.json](examples/sample-events.json); a test checks that every sample stays valid.
+
+## Security disclaimer
+
+- Run this lab only on a machine you control. Every service binds to `127.0.0.1` and refuses anything else by default.
+- Do not expose the honeypot to the internet. Doing that safely needs isolation this lab does not provide.
+- The probe only checks targets you own inside this lab. Never point it at third-party systems.
+- Nothing here exploits vulnerabilities, guesses credentials, or runs attacker commands.
+- Neither the rules nor the AI analyzer guarantee detection. Treat every report as a lead for a human to check.

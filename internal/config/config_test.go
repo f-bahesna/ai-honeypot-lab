@@ -1,0 +1,68 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+func env(m map[string]string) func(string) string {
+	return func(k string) string { return m[k] }
+}
+
+func TestLoadAPI_DefaultsToLoopback(t *testing.T) {
+	cfg, err := LoadAPI(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Addr != "127.0.0.1:8080" || cfg.AllowPublicBind {
+		t.Fatalf("unexpected default %+v", cfg)
+	}
+}
+
+// Security boundary: the API refuses to listen publicly unless explicitly told.
+func TestLoadAPI_RefusesPublicBindByDefault(t *testing.T) {
+	for _, addr := range []string{"0.0.0.0:8080", ":8080", "[::]:8080", "192.168.1.10:8080", "example.com:8080"} {
+		if _, err := LoadAPI(env(map[string]string{"API_ADDR": addr})); err == nil {
+			t.Errorf("%s: want refusal", addr)
+		}
+	}
+}
+
+func TestLoadAPI_AllowsPublicBindWhenOptedIn(t *testing.T) {
+	cfg, err := LoadAPI(env(map[string]string{"API_ADDR": "0.0.0.0:8080", "API_ALLOW_PUBLIC_BIND": "true"}))
+	if err != nil || !cfg.AllowPublicBind {
+		t.Fatalf("cfg=%+v err=%v", cfg, err)
+	}
+}
+
+func TestLoadAPI_BadInput(t *testing.T) {
+	cases := map[string]map[string]string{
+		"bad bool":    {"API_ALLOW_PUBLIC_BIND": "maybe"},
+		"no port":     {"API_ADDR": "127.0.0.1"},
+		"port range":  {"API_ADDR": "127.0.0.1:70000"},
+		"port letter": {"API_ADDR": "127.0.0.1:http"},
+	}
+	for name, m := range cases {
+		if _, err := LoadAPI(env(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+}
+
+func TestIsLoopbackHost(t *testing.T) {
+	for host, want := range map[string]bool{
+		"127.0.0.1": true, "127.5.5.5": true, "::1": true, "LOCALHOST": true,
+		"": false, "0.0.0.0": false, "10.0.0.1": false, "localhost.evil.com": false,
+	} {
+		if got := IsLoopbackHost(host); got != want {
+			t.Errorf("%q: got %v want %v", host, got, want)
+		}
+	}
+}
+
+func TestCheckBind_ErrorMentionsFix(t *testing.T) {
+	err := CheckBind("0.0.0.0:8080", false)
+	if err == nil || !strings.Contains(err.Error(), "API_ALLOW_PUBLIC_BIND") {
+		t.Fatalf("got %v", err)
+	}
+}

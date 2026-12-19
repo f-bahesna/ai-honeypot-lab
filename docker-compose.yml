@@ -1,0 +1,63 @@
+# Local lab only. Nothing here is meant to be reachable from another machine.
+#
+# Networks:
+#   backend  - internal: true, no route to the internet or the host. Postgres lives only here.
+#   edge     - the API's published port, bound to 127.0.0.1 on the host.
+name: ai-honeypot-lab
+
+x-hardening: &hardening
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lab}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+      POSTGRES_DB: ${POSTGRES_DB:-honeypot_lab}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    tmpfs: [/var/run/postgresql, /tmp]
+    networks: [backend]
+    # No "ports:" - Postgres is not published to the host.
+    # Inspect it with: make psql
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    <<: *hardening
+    build: .
+    image: ai-honeypot-lab:dev
+    environment:
+      # Inside the container the process must listen on all interfaces;
+      # the host side is still loopback-only (see ports below).
+      API_ADDR: 0.0.0.0:8080
+      API_ALLOW_PUBLIC_BIND: "true"
+    ports:
+      - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
+    networks: [backend, edge]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/api", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  backend:
+    internal: true
+  edge: {}
+
+volumes:
+  pgdata: {}
