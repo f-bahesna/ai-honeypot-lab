@@ -1,0 +1,181 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 470" width="1200" height="470" role="img" aria-labelledby="t d">
+  <title id="t">ai-honeypot-lab</title>
+  <desc id="d">A sneaky stick-figure hacker types a password into a honey pot labelled fake server. The pot writes every move into an event log. A friendly robot reads the log with a magnifying glass and tells a human, who decides what to do.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFF6DF"/>
+      <stop offset="1" stop-color="#E3F1FF"/>
+    </linearGradient>
+    <linearGradient id="honey" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD166"/>
+      <stop offset="1" stop-color="#F2A10C"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5C6B7A"/>
+    </marker>
+    <style>
+      .hand { font-family: "Chalkboard SE", "Comic Neue", "Comic Sans MS", "Segoe Print", sans-serif; }
+      .mono { font-family: "SF Mono", Menlo, Consolas, monospace; }
+      .ink  { stroke: #2B2D42; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+    </style>
+  </defs>
+
+  <!-- background -->
+  <rect width="1200" height="470" rx="28" fill="url(#bg)"/>
+  <path d="M40 405 Q600 385 1160 405" stroke="#D9CBA8" stroke-width="3" fill="none" stroke-dasharray="2 10" stroke-linecap="round"/>
+
+  <!-- title -->
+  <text x="600" y="62" text-anchor="middle" class="hand" font-size="44" font-weight="700" fill="#2B2D42">ai-honeypot-lab</text>
+  <text x="600" y="96" text-anchor="middle" class="hand" font-size="19" fill="#5C6B7A">Set a sweet trap. Watch who comes. Learn how attacks really look.</text>
+
+  <!-- ===== hacker (stick figure in a hoodie) ===== -->
+  <g id="hacker">
+    <!-- speech bubble -->
+    <rect x="48" y="128" width="210" height="62" rx="16" fill="#FFFFFF" stroke="#2B2D42" stroke-width="3"/>
+    <path d="M204 190 L222 206 L226 190" fill="#FFFFFF" stroke="#2B2D42" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="205" y="186" width="20" height="6" fill="#FFFFFF"/>
+    <text x="68" y="155" class="mono" font-size="16" fill="#2B2D42">user: root</text>
+    <text x="68" y="178" class="mono" font-size="16" fill="#2B2D42">pass: 123456 ?</text>
+
+    <!-- hood + head -->
+    <path d="M140 250 Q138 200 178 196 Q218 200 214 250 Z" fill="#3D405B"/>
+    <circle cx="178" cy="234" r="24" fill="#FFFFFF" stroke="#2B2D42" stroke-width="4"/>
+    <!-- sunglasses -->
+    <rect x="160" y="225" width="16" height="10" rx="3" fill="#2B2D42"/>
+    <rect x="182" y="225" width="16" height="10" rx="3" fill="#2B2D42"/>
+    <line x1="176" y1="229" x2="182" y2="229" stroke="#2B2D42" stroke-width="3"/>
+    <!-- sneaky grin -->
+    <path d="M168 246 Q180 254 192 244" class="ink" stroke-width="3"/>
+    <!-- body, legs on tiptoe -->
+    <path d="M180 258 L196 325" class="ink"/>
+    <path d="M196 325 L172 362 L160 360" class="ink"/>
+    <path d="M196 325 L226 360 L240 352" class="ink"/>
+    <!-- arms to laptop -->
+    <path d="M186 280 L232 296" class="ink"/>
+    <path d="M186 284 L228 312" class="ink"/>
+    <!-- laptop -->
+    <g transform="rotate(-8 262 300)">
+      <rect x="230" y="270" width="66" height="44" rx="5" fill="#2B2D42"/>
+      <text x="240" y="297" class="mono" font-size="15" fill="#7CFC9A">&gt;_ ssh</text>
+      <rect x="222" y="314" width="82" height="7" rx="3" fill="#5C6B7A"/>
+    </g>
+    <!-- sweat drop -->
+    <path d="M140 222 Q146 232 140 238 Q134 232 140 222 Z" fill="#7FC8F8"/>
+    <text x="178" y="440" text-anchor="middle" class="hand" font-size="17" fill="#5C6B7A">attacker</text>
+  </g>
+
+  <!-- arrow hacker -> pot -->
+  <path d="M318 300 Q380 262 440 292" fill="none" stroke="#5C6B7A" stroke-width="3" stroke-dasharray="8 8" marker-end="url(#arrow)"/>
+
+  <!-- ===== honey pot ===== -->
+  <g id="pot">
+    <!-- bees -->
+    <path d="M430 210 q20 -30 40 -10 t40 -12" fill="none" stroke="#B9A57A" stroke-width="2" stroke-dasharray="3 6"/>
+    <g transform="translate(518 186)">
+      <ellipse cx="-4" cy="-10" rx="8" ry="6" fill="#FFFFFF" stroke="#2B2D42" stroke-width="2"/>
+      <ellipse cx="0" cy="0" rx="13" ry="9" fill="#FFD23F" stroke="#2B2D42" stroke-width="2.5"/>
+      <line x1="-3" y1="-8" x2="-3" y2="8" stroke="#2B2D42" stroke-width="3"/>
+      <line x1="4" y1="-8" x2="4" y2="8" stroke="#2B2D42" stroke-width="3"/>
+      <circle cx="9" cy="-2" r="1.8" fill="#2B2D42"/>
+    </g>
+    <g transform="translate(664 176) scale(-1 1)">
+      <ellipse cx="-4" cy="-10" rx="8" ry="6" fill="#FFFFFF" stroke="#2B2D42" stroke-width="2"/>
+      <ellipse cx="0" cy="0" rx="13" ry="9" fill="#FFD23F" stroke="#2B2D42" stroke-width="2.5"/>
+      <line x1="-3" y1="-8" x2="-3" y2="8" stroke="#2B2D42" stroke-width="3"/>
+      <line x1="4" y1="-8" x2="4" y2="8" stroke="#2B2D42" stroke-width="3"/>
+      <circle cx="9" cy="-2" r="1.8" fill="#2B2D42"/>
+    </g>
+
+    <!-- jar -->
+    <path d="M478 252 Q452 262 456 302 Q452 372 512 392 L608 392 Q668 372 664 302 Q668 262 642 252 Z"
+          fill="url(#honey)" stroke="#8A5A00" stroke-width="4" stroke-linejoin="round"/>
+    <rect x="466" y="232" width="188" height="26" rx="12" fill="#E39B12" stroke="#8A5A00" stroke-width="4"/>
+    <!-- honey drips -->
+    <path d="M482 256 q0 20 8 20 q8 0 8 -20 M560 256 q0 30 9 30 q9 0 9 -30 M622 256 q0 16 7 16 q7 0 7 -16"
+          fill="#FFD166" stroke="#8A5A00" stroke-width="2.5"/>
+    <!-- shine -->
+    <path d="M476 300 Q472 340 492 368" stroke="#FFF1C1" stroke-width="7" fill="none" stroke-linecap="round" opacity="0.8"/>
+    <!-- label -->
+    <rect x="510" y="300" width="100" height="62" rx="10" fill="#FFFFFF" stroke="#8A5A00" stroke-width="3"/>
+    <text x="560" y="326" text-anchor="middle" class="hand" font-size="18" font-weight="700" fill="#2B2D42">FAKE</text>
+    <text x="560" y="350" text-anchor="middle" class="hand" font-size="18" font-weight="700" fill="#2B2D42">SERVER</text>
+    <!-- winking pot face on the rim -->
+    <circle cx="536" cy="282" r="4" fill="#2B2D42"/>
+    <path d="M578 283 q6 -6 12 0" stroke="#2B2D42" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <text x="560" y="440" text-anchor="middle" class="hand" font-size="17" fill="#5C6B7A">honeypot (fake SSH + web)</text>
+  </g>
+
+  <!-- arrow pot -> log -->
+  <path d="M672 316 L742 316" fill="none" stroke="#5C6B7A" stroke-width="3" stroke-dasharray="8 8" marker-end="url(#arrow)"/>
+
+  <!-- ===== event log clipboard ===== -->
+  <g id="log">
+    <rect x="752" y="196" width="196" height="196" rx="12" fill="#A47551" stroke="#5E3B1F" stroke-width="3"/>
+    <rect x="764" y="214" width="172" height="166" rx="6" fill="#FFFFFF"/>
+    <rect x="818" y="186" width="64" height="22" rx="6" fill="#9AA5B1" stroke="#5C6B7A" stroke-width="3"/>
+    <text x="850" y="236" text-anchor="middle" class="mono" font-size="13" font-weight="700" fill="#2B2D42">events.jsonl</text>
+    <!-- rows -->
+    <g class="mono" font-size="12">
+      <rect x="774" y="250" width="40" height="18" rx="9" fill="#2A9D8F"/><text x="794" y="263" text-anchor="middle" fill="#FFFFFF">LOW</text>
+      <text x="822" y="263" fill="#2B2D42">connection</text>
+      <rect x="774" y="278" width="40" height="18" rx="9" fill="#F4A261"/><text x="794" y="291" text-anchor="middle" fill="#2B2D42">MED</text>
+      <text x="822" y="291" fill="#2B2D42">login root</text>
+      <rect x="774" y="306" width="40" height="18" rx="9" fill="#E63946"/><text x="794" y="319" text-anchor="middle" fill="#FFFFFF">HIGH</text>
+      <text x="822" y="319" fill="#2B2D42">wget x.sh</text>
+      <rect x="774" y="334" width="40" height="18" rx="9" fill="#E63946"/><text x="794" y="347" text-anchor="middle" fill="#FFFFFF">HIGH</text>
+      <text x="822" y="347" fill="#2B2D42">shell.php</text>
+    </g>
+    <text x="850" y="440" text-anchor="middle" class="hand" font-size="17" fill="#5C6B7A">every move is written down</text>
+  </g>
+
+  <!-- ===== robot (AI) ===== -->
+  <g id="robot">
+    <!-- speech bubble -->
+    <rect x="930" y="114" width="220" height="62" rx="16" fill="#FFFFFF" stroke="#2B2D42" stroke-width="3"/>
+    <path d="M1010 176 L1018 198 L1032 176" fill="#FFFFFF" stroke="#2B2D42" stroke-width="3" stroke-linejoin="round"/>
+    <rect x="1011" y="172" width="20" height="6" fill="#FFFFFF"/>
+    <text x="1040" y="141" text-anchor="middle" class="hand" font-size="16" fill="#2B2D42">Same IP, 3 steps.</text>
+    <text x="1040" y="163" text-anchor="middle" class="hand" font-size="16" fill="#2B2D42">Looks like an attack!</text>
+
+    <!-- antenna -->
+    <line x1="1030" y1="206" x2="1030" y2="222" stroke="#023047" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="1030" cy="203" r="7" fill="#E63946" stroke="#023047" stroke-width="3"/>
+    <!-- head -->
+    <rect x="992" y="222" width="76" height="58" rx="16" fill="#8ECAE6" stroke="#023047" stroke-width="4"/>
+    <circle cx="1014" cy="248" r="10" fill="#FFFFFF" stroke="#023047" stroke-width="3"/>
+    <circle cx="1046" cy="248" r="10" fill="#FFFFFF" stroke="#023047" stroke-width="3"/>
+    <circle cx="1010" cy="249" r="4.5" fill="#023047"/>
+    <circle cx="1042" cy="249" r="4.5" fill="#023047"/>
+    <path d="M1018 268 Q1030 276 1042 268" stroke="#023047" stroke-width="3" fill="none" stroke-linecap="round"/>
+    <!-- body -->
+    <rect x="998" y="286" width="64" height="70" rx="12" fill="#BDE0FE" stroke="#023047" stroke-width="4"/>
+    <rect x="1014" y="302" width="32" height="24" rx="5" fill="#FFFFFF" stroke="#023047" stroke-width="2.5"/>
+    <text x="1030" y="320" text-anchor="middle" class="mono" font-size="14" font-weight="700" fill="#023047">AI</text>
+    <!-- legs -->
+    <rect x="1010" y="356" width="12" height="30" rx="5" fill="#8ECAE6" stroke="#023047" stroke-width="3"/>
+    <rect x="1038" y="356" width="12" height="30" rx="5" fill="#8ECAE6" stroke="#023047" stroke-width="3"/>
+    <!-- arm + magnifying glass pointed at the log -->
+    <path d="M998 306 L972 296" stroke="#023047" stroke-width="5" stroke-linecap="round"/>
+    <line x1="972" y1="296" x2="962" y2="290" stroke="#5E3B1F" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="948" cy="282" r="17" fill="#E8F7FF" fill-opacity="0.7" stroke="#023047" stroke-width="4"/>
+    <!-- other arm waving to the human -->
+    <path d="M1062 306 L1086 290" stroke="#023047" stroke-width="5" stroke-linecap="round"/>
+    <text x="1030" y="440" text-anchor="middle" class="hand" font-size="17" fill="#5C6B7A">AI explains</text>
+  </g>
+
+  <!-- ===== human (decides) ===== -->
+  <g id="human">
+    <circle cx="1128" cy="262" r="18" fill="#FFFFFF" stroke="#2B2D42" stroke-width="4"/>
+    <circle cx="1122" cy="260" r="2.4" fill="#2B2D42"/>
+    <circle cx="1134" cy="260" r="2.4" fill="#2B2D42"/>
+    <path d="M1121 270 Q1128 274 1135 270" class="ink" stroke-width="2.5"/>
+    <path d="M1128 280 L1128 336" class="ink" stroke-width="4.5"/>
+    <path d="M1128 336 L1114 384 M1128 336 L1142 384" class="ink" stroke-width="4.5"/>
+    <path d="M1128 296 L1104 312 M1128 296 L1150 310" class="ink" stroke-width="4.5"/>
+    <!-- coffee mug -->
+    <rect x="1146" y="302" width="16" height="18" rx="3" fill="#FFFFFF" stroke="#2B2D42" stroke-width="3"/>
+    <path d="M1162 306 q7 3 0 10" stroke="#2B2D42" stroke-width="2.5" fill="none"/>
+    <path d="M1150 296 q3 -6 0 -10 M1157 296 q3 -6 0 -10" stroke="#9AA5B1" stroke-width="2" fill="none" stroke-linecap="round"/>
+    <text x="1128" y="440" text-anchor="middle" class="hand" font-size="17" fill="#5C6B7A">you decide</text>
+  </g>
+</svg>

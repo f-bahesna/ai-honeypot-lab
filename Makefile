@@ -6,7 +6,7 @@ COMPOSE ?= docker compose
 .PHONY: help test cover lint build run-api run-honeypot baseline simulate simulate-files events up down logs psql health clean
 
 help: ## List targets
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
 
 test: ## Run the full test suite (race detector on)
 	go test -race -count=1 ./...
@@ -55,8 +55,8 @@ psql: ## Open a psql shell inside the Postgres container
 health: ## Call the API health endpoint
 	curl -fsS http://127.0.0.1:$${API_HOST_PORT:-8080}/healthz; echo
 
-clean: ## Stop the lab and delete its data volume
-	$(COMPOSE) down -v
+clean: ## Delete lab-data/, build output and the Docker data volume (if Docker runs)
+	-$(COMPOSE) down -v 2>/dev/null
 	rm -rf bin coverage.out lab-data
 
 .env:

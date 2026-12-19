@@ -1,133 +1,199 @@
-# ai-honeypot-lab
+<p align="center">
+  <img src="docs/assets/hero.svg" width="100%" alt="A stick-figure hacker types root / 123456 into a honey pot labelled FAKE SERVER. The pot writes every move into an event log. A robot reads the log with a magnifying glass and says 'Same IP, 3 steps. Looks like an attack!'. A human with a coffee mug decides what to do.">
+</p>
 
-A small, runnable Go project that teaches how honeypots, file integrity monitoring, vulnerability intelligence and AI-assisted analysis fit together.
-It is a learning lab, not a security product.
+**First action:** run `make test`.
+If it prints `ok` lines, you are ready for the 10-minute quick start below.
 
-> **Status:** Phase 3 of 7 done (foundation, fake SSH/HTTP honeypot, file change detection).
-> See [docs/learning-path.md](docs/learning-path.md) for what each phase adds.
+## What is this?
 
-## Architecture
+- A **honeypot** is a fake server.
+  No real person uses it, so anyone who knocks on its door is suspicious.
+- This lab runs a fake server **on your own laptop only**, attacks it with a script, and shows you what was caught.
+- Later lessons add a central server, a vulnerability checker, and an AI helper that explains what happened.
 
-```mermaid
-flowchart LR
-  A["honeypot-agent<br/>fake SSH/HTTP + file monitor"] -- "events (REST, token)" --> API["api<br/>validate, store, analyze"]
-  P["security-probe<br/>local targets only"] -- findings --> API
-  API --> DB[("PostgreSQL")]
-  API -- "summaries only" --> L["LLM<br/>mock by default"]
-```
+It is a learning project written in Go.
+It is not a security product.
 
-Details, component list and trade-offs: [docs/architecture.md](docs/architecture.md).
+## Quick start (about 10 minutes)
 
-## Prerequisites
+You need **two terminal windows**.
+Works on macOS and Linux. On Windows, use WSL.
 
-- Go 1.26+ (older Go downloads 1.26 automatically)
-- Docker with Compose v2 (or Podman with `COMPOSE="podman compose"`), only for `make up`
-- `curl`, `jq`, `nc`, `ssh` (all preinstalled on macOS except `jq`: `brew install jq`)
-
-## Quick start
+**Step 1. Check your tools (1 minute)**
 
 ```bash
-make test        # run all tests
-make run-api     # start the API on 127.0.0.1:8080 (Ctrl+C to stop)
-make health      # in a second terminal
+go version     # needs go1.25 or newer
+jq --version   # needs any version
 ```
 
-Expected output of `make health`:
+Missing one? On macOS: `brew install go jq`.
 
-```json
-{"status":"ok","time":"2026-12-20T10:00:00Z","version":"dev"}
-```
-
-Try the honeypot (Module 1):
+**Step 2. Get the code (1 minute)**
 
 ```bash
-make run-honeypot   # terminal 1: fake SSH on 127.0.0.1:2222, fake HTTP on 127.0.0.1:8081
-make simulate       # terminal 2: send 8 typical attacks
-make events         # see what was recorded
+git clone https://github.com/f-bahesna/ai-honeypot-lab.git
+cd ai-honeypot-lab
 ```
 
-Expected output of `make events` (shortened):
+**Step 3. Run the tests (2 minutes the first time)**
+
+```bash
+make test
+```
+
+You should see 7 lines that start with `ok`.
+The first run may print `go: downloading go1.26.0`. That is normal: Go fetches the version this project needs.
+
+**Step 4. Start the trap (terminal 1)**
+
+```bash
+make run-honeypot
+```
+
+You should see a line with `"msg":"agent running"`.
+Leave this window open.
+
+**Step 5. Attack it (terminal 2)**
+
+```bash
+make simulate
+```
+
+You should see 8 numbered lines, for example:
 
 ```text
-honeypot.connection   medium  sensitive_path     sensitive_path: HTTP GET /.env
-honeypot.auth_attempt medium  -                  HTTP login attempt user=admin
-honeypot.command      high    command_injection  command_injection: HTTP GET /cgi-bin/ping
-honeypot.command      high    jndi_lookup        jndi_lookup: HTTP GET /
+1. Probe for secrets (/.env)      404
+3. Default credentials            401
+8. SSH login (no credentials)     root@127.0.0.1: Permission denied (password,publickey).
 ```
 
-Try file change detection (Module 2):
+`Permission denied` is good news: the trap rejected the login, as designed.
+
+**Step 6. See what was caught (terminal 2)**
 
 ```bash
-make baseline        # save 2 known-good files as the trusted state
-make run-honeypot    # terminal 1 (runs the file monitor too)
-make simulate-files  # terminal 2: change, add, chmod, delete files (~40 s)
 make events
 ```
 
-Expected: `file.created high high-risk file name file created: shell.php` among 5 file events.
-
-With Docker (API + PostgreSQL + honeypot, all on 127.0.0.1):
-
-```bash
-make up          # creates .env from .env.example on first run
-make health
-make down
+```text
+20:09:30  honeypot.connection    medium  sensitive_path     sensitive_path: HTTP GET /.env
+20:09:30  honeypot.auth_attempt  medium  -                  HTTP login attempt user=admin
+20:09:30  honeypot.command       high    command_injection  command_injection: HTTP GET /cgi-bin/ping
+20:09:30  honeypot.connection    high    path_traversal     path_traversal: HTTP GET /static/../../etc/passwd
+20:09:30  honeypot.command       high    jndi_lookup        jndi_lookup: HTTP GET /
 ```
 
-## Modules
+This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, summary.
 
-| # | Module | Phase | Status |
-|---|---|---|---|
-| 0 | Foundation: event contract, safe defaults | 1 | Done |
-| 1 | Honeypot fundamentals | 2 | Done |
-| 2 | State change detection | 3 | Done |
-| 3 | Security event pipeline | 4 | Planned |
-| 4 | Vulnerability intelligence + safe probe | 5 | Planned |
-| 5 | AI security analyzer | 6 | Planned |
-| 6 | Centralized agent management | 4, 7 | Planned |
+✅ **Done: you caught 8 attacks and every one is saved in `lab-data/events.jsonl`.**
 
-Theory: [docs/concepts.md](docs/concepts.md).
-Security assumptions: [docs/security-model.md](docs/security-model.md).
+## What those lines mean
 
-## Commands
-
-Run `make` to list them all.
-
-| Command | What it does |
+| You see | In plain words |
 |---|---|
-| `make test` | Full test suite with the race detector |
-| `make cover` | Tests with a coverage total |
-| `make lint` | `gofmt` check and `go vet` |
-| `make baseline` | Seed `lab-data/watched` and save it as the trusted baseline |
-| `make run-honeypot` | Run the honeypot and file monitor on the host |
-| `make simulate-files` | Change watched files like an intruder |
-| `make simulate` | Send fake attacks to the local honeypot |
-| `make events` | Show recorded events as a table (needs `jq`) |
-| `make up` / `make down` | Start / stop the Docker lab |
-| `make psql` | SQL shell inside the Postgres container |
-| `make clean` | Stop the lab and delete its data |
+| `sensitive_path  /.env` | The attacker looked for a file that often holds passwords. |
+| `auth_attempt user=admin` | Someone tried to log in. We save the username and the password **length**, never the password itself. |
+| `command_injection` | The attacker hid a command (`wget ...`) in a web address, hoping the server would run it. Ours never runs anything. |
+| `path_traversal  ../../etc/passwd` | The attacker tried to climb out of the website folder to read system files. |
+| `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
 
-## Example event
+`low`, `medium` and `high` are a first guess at how bad it is.
+Fixed rules make that guess, so it can be wrong in both directions (see "5 words you need" below).
 
-```json
-{
-  "id": "0b6f6f1e-2d1a-4c3b-8e7f-1a2b3c4d5e02",
-  "agent_id": "honeypot-01",
-  "type": "honeypot.auth_attempt",
-  "severity": "medium",
-  "source": "honeypot:ssh",
-  "occurred_at": "2026-12-20T08:00:03Z",
-  "summary": "login attempt user=root",
-  "attributes": { "remote_ip": "172.28.0.5", "username": "root" }
-}
+## Lesson 2: catch changed files (5 minutes)
+
+Attackers who get in usually change files: they add a web shell, edit a config, or make a script executable.
+This lesson watches one folder, `lab-data/watched`, and reports every change.
+
+1. In terminal 1, stop the agent with `Ctrl+C`
+2. Run `make baseline` to save 2 known-good files as the trusted starting point
+3. Run `make run-honeypot` again
+4. In terminal 2, run `make simulate-files` and wait about 40 seconds
+5. Run `make events`
+
+```text
+20:20:15  file.modified  medium  -                                          file modified: config.yml
+20:20:20  file.created   high    high-risk file name                        file created: shell.php
+20:20:25  file.modified  high    file became executable                     file modified: notes.txt
+20:20:30  file.modified  info    content and mode match the baseline again  file modified: config.yml
+20:20:40  file.deleted   medium  -                                          file deleted: notes.txt
 ```
 
-More in [examples/sample-events.json](examples/sample-events.json); a test checks that every sample stays valid.
+✅ **Done: 5 file changes caught.**
+The script also makes a 6th change and undoes it before the next check.
+Nothing reports it, and that is the lesson: a scanner that checks every 5 seconds cannot see what happens in between.
 
-## Security disclaimer
+## 5 words you need
 
-- Run this lab only on a machine you control. Every service binds to `127.0.0.1` and refuses anything else by default.
-- Do not expose the honeypot to the internet. Doing that safely needs isolation this lab does not provide.
-- The probe only checks targets you own inside this lab. Never point it at third-party systems.
-- Nothing here exploits vulnerabilities, guesses credentials, or runs attacker commands.
-- Neither the rules nor the AI analyzer guarantee detection. Treat every report as a lead for a human to check.
+| Word | Meaning |
+|---|---|
+| **Honeypot** | A fake server that exists only to be attacked, so every visitor is suspicious. |
+| **Event** | One line in the log that says "this happened, at this time, this bad". |
+| **Hash** | A fingerprint of a file's content. Change 1 byte and the fingerprint changes. |
+| **Baseline** | The saved fingerprints of files you trust. Every check compares against it. |
+| **False alarm / missed attack** | False alarm: a warning for something harmless. Missed attack: something bad with no warning. Every detection system has both. |
+
+## How the pieces fit
+
+```mermaid
+flowchart LR
+  A["Attacker<br/>(make simulate)"] --> H["Fake server<br/>SSH :2222, web :8081"]
+  F["Changed files<br/>lab-data/watched"] --> M["File monitor"]
+  H --> L["Event log<br/>lab-data/events.jsonl"]
+  M --> L
+  L -. "lesson 3" .-> API["Central server + database"]
+  API -. "lesson 5" .-> AI["AI helper<br/>explains, never acts"]
+```
+
+Dotted lines are coming in later lessons.
+Full design and trade-offs: [docs/architecture.md](docs/architecture.md).
+
+## Progress
+
+**Done (try them now):**
+
+| Lesson | What you learn | Time |
+|---|---|---|
+| 0. Foundation | What a security event looks like, and safe defaults | 5 min |
+| 1. Honeypot | How attackers knock on a server | 10 min |
+| 2. File changes | Baselines, hashes, false alarms | 5 min |
+
+**Coming next:** 3. sending events to a central server, 4. checking software for known vulnerabilities, 5. AI helper, 6. managing many agents.
+
+Step-by-step exercises for each lesson: [docs/learning-path.md](docs/learning-path.md).
+Short theory: [docs/concepts.md](docs/concepts.md).
+
+## Is it safe to run?
+
+Yes, on your own machine. These rules are enforced by code and tests:
+
+1. Everything listens on `127.0.0.1` only, so other computers cannot reach it. The program refuses to start otherwise.
+2. The fake server never runs anything an attacker sends. Every login is rejected.
+3. Passwords are never saved, only their length.
+4. The file monitor only reads `lab-data/watched` and does not follow shortcuts (symlinks) out of it.
+5. The attack scripts only target `127.0.0.1`. Never point any tool from this repo at a system you do not own.
+
+No rule and no AI can guarantee that every attack is caught.
+Details: [docs/security-model.md](docs/security-model.md).
+
+## Something went wrong?
+
+| You see | Fix |
+|---|---|
+| `address already in use` | Another program uses port 2222 or 8081. Close it, or run `HONEYPOT_SSH_ADDR=127.0.0.1:2223 make run-honeypot`. |
+| `jq: command not found` | `brew install jq` (macOS) or `sudo apt install jq` (Ubuntu). |
+| `run 'make baseline' first` | Run `make baseline`, then try again. |
+| `make events` shows nothing | Terminal 1 must be running `make run-honeypot` while you run `make simulate`. |
+| SSH says `REMOTE HOST IDENTIFICATION HAS CHANGED` | Normal: the fake server makes a new key on every start. Add `-o UserKnownHostsFile=/dev/null` to your `ssh` command. |
+
+## All commands
+
+Run `make` to see every command with a one-line description.
+The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make events`, `make clean` (deletes `lab-data/`).
+
+Docker (`make up`) is included for later lessons but is not verified yet; use the commands above for now.
+
+---
+
+**Next:** run `make test`, then follow the Quick start from Step 4.
