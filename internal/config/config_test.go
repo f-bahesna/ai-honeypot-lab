@@ -62,7 +62,44 @@ func TestIsLoopbackHost(t *testing.T) {
 
 func TestCheckBind_ErrorMentionsFix(t *testing.T) {
 	err := CheckBind("0.0.0.0:8080", false)
-	if err == nil || !strings.Contains(err.Error(), "API_ALLOW_PUBLIC_BIND") {
+	if err == nil || !strings.Contains(err.Error(), "_ALLOW_PUBLIC_BIND") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+func TestLoadHoneypot_Defaults(t *testing.T) {
+	cfg, err := LoadHoneypot(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", EventsFile: "lab-data/events.jsonl"}
+	if cfg != want {
+		t.Fatalf("got %+v", cfg)
+	}
+}
+
+// Security boundary: each honeypot listener is checked, not just the first.
+func TestLoadHoneypot_RefusesPublicBind(t *testing.T) {
+	for _, m := range []map[string]string{
+		{"HONEYPOT_SSH_ADDR": "0.0.0.0:2222"},
+		{"HONEYPOT_HTTP_ADDR": ":8081"},
+	} {
+		if _, err := LoadHoneypot(env(m)); err == nil {
+			t.Errorf("%v: want refusal", m)
+		}
+	}
+	if _, err := LoadHoneypot(env(map[string]string{"HONEYPOT_SSH_ADDR": "0.0.0.0:2222", "HONEYPOT_ALLOW_PUBLIC_BIND": "1"})); err != nil {
+		t.Errorf("opt-in should allow: %v", err)
+	}
+}
+
+func TestLoadHoneypot_BadInput(t *testing.T) {
+	for name, m := range map[string]map[string]string{
+		"bad agent id": {"AGENT_ID": "Bad Agent"},
+		"bad bool":     {"HONEYPOT_ALLOW_PUBLIC_BIND": "yes please"},
+	} {
+		if _, err := LoadHoneypot(env(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
 	}
 }

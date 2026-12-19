@@ -1,10 +1,10 @@
 # One image builds every lab binary; compose picks which one to run.
-FROM golang:1.25-alpine AS build
+FROM golang:1.26-alpine AS build
 WORKDIR /src
-COPY go.mod ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/api ./cmd/api
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/ ./cmd/...
 
 # distroless: no shell, no package manager, runs as uid 65532 (nonroot).
 FROM gcr.io/distroless/static-debian12:nonroot

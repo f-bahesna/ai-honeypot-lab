@@ -3,7 +3,7 @@
 A small, runnable Go project that teaches how honeypots, file integrity monitoring, vulnerability intelligence and AI-assisted analysis fit together.
 It is a learning lab, not a security product.
 
-> **Status:** Phase 1 of 7 done (foundation: event contract, loopback-only API, Docker setup).
+> **Status:** Phase 2 of 7 done (foundation + fake SSH/HTTP honeypot that records attacks as events).
 > See [docs/learning-path.md](docs/learning-path.md) for what each phase adds.
 
 ## Architecture
@@ -20,9 +20,9 @@ Details, component list and trade-offs: [docs/architecture.md](docs/architecture
 
 ## Prerequisites
 
-- Go 1.25+
+- Go 1.26+ (older Go downloads 1.26 automatically)
 - Docker with Compose v2 (or Podman with `COMPOSE="podman compose"`), only for `make up`
-- `curl`
+- `curl`, `jq`, `nc`, `ssh` (all preinstalled on macOS except `jq`: `brew install jq`)
 
 ## Quick start
 
@@ -38,7 +38,24 @@ Expected output of `make health`:
 {"status":"ok","time":"2026-12-20T10:00:00Z","version":"dev"}
 ```
 
-With Docker (API + PostgreSQL, both isolated):
+Try the honeypot (Module 1):
+
+```bash
+make run-honeypot   # terminal 1: fake SSH on 127.0.0.1:2222, fake HTTP on 127.0.0.1:8081
+make simulate       # terminal 2: send 8 typical attacks
+make events         # see what was recorded
+```
+
+Expected output of `make events` (shortened):
+
+```text
+honeypot.connection   medium  sensitive_path     sensitive_path: HTTP GET /.env
+honeypot.auth_attempt medium  -                  HTTP login attempt user=admin
+honeypot.command      high    command_injection  command_injection: HTTP GET /cgi-bin/ping
+honeypot.command      high    jndi_lookup        jndi_lookup: HTTP GET /
+```
+
+With Docker (API + PostgreSQL + honeypot, all on 127.0.0.1):
 
 ```bash
 make up          # creates .env from .env.example on first run
@@ -51,7 +68,7 @@ make down
 | # | Module | Phase | Status |
 |---|---|---|---|
 | 0 | Foundation: event contract, safe defaults | 1 | Done |
-| 1 | Honeypot fundamentals | 2 | Planned |
+| 1 | Honeypot fundamentals | 2 | Done |
 | 2 | State change detection | 3 | Planned |
 | 3 | Security event pipeline | 4 | Planned |
 | 4 | Vulnerability intelligence + safe probe | 5 | Planned |
@@ -70,6 +87,9 @@ Run `make` to list them all.
 | `make test` | Full test suite with the race detector |
 | `make cover` | Tests with a coverage total |
 | `make lint` | `gofmt` check and `go vet` |
+| `make run-honeypot` | Run the honeypot on the host |
+| `make simulate` | Send fake attacks to the local honeypot |
+| `make events` | Show recorded events as a table (needs `jq`) |
 | `make up` / `make down` | Start / stop the Docker lab |
 | `make psql` | SQL shell inside the Postgres container |
 | `make clean` | Stop the lab and delete its data |

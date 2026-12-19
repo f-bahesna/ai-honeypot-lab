@@ -11,6 +11,8 @@ import (
 	"net"
 	"strconv"
 	"strings"
+
+	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 )
 
 // API holds the central API settings.
@@ -24,19 +26,45 @@ type API struct {
 
 // LoadAPI reads API settings. getenv is injected so tests need no real env.
 func LoadAPI(getenv func(string) string) (API, error) {
-	cfg := API{Addr: "127.0.0.1:8080"}
-	if v := getenv("API_ADDR"); v != "" {
-		cfg.Addr = v
-	}
-	if v := getenv("API_ALLOW_PUBLIC_BIND"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return API{}, fmt.Errorf("API_ALLOW_PUBLIC_BIND: %w", err)
-		}
-		cfg.AllowPublicBind = b
+	cfg := API{Addr: envOr(getenv, "API_ADDR", "127.0.0.1:8080")}
+	var err error
+	if cfg.AllowPublicBind, err = envBool(getenv, "API_ALLOW_PUBLIC_BIND"); err != nil {
+		return API{}, err
 	}
 	if err := CheckBind(cfg.Addr, cfg.AllowPublicBind); err != nil {
 		return API{}, err
+	}
+	return cfg, nil
+}
+
+// Honeypot holds the honeypot agent settings.
+type Honeypot struct {
+	AgentID         string
+	SSHAddr         string
+	HTTPAddr        string
+	EventsFile      string // JSON Lines output; empty disables the file
+	AllowPublicBind bool
+}
+
+// LoadHoneypot reads honeypot agent settings.
+func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
+	cfg := Honeypot{
+		AgentID:    envOr(getenv, "AGENT_ID", "honeypot-01"),
+		SSHAddr:    envOr(getenv, "HONEYPOT_SSH_ADDR", "127.0.0.1:2222"),
+		HTTPAddr:   envOr(getenv, "HONEYPOT_HTTP_ADDR", "127.0.0.1:8081"),
+		EventsFile: envOr(getenv, "EVENTS_FILE", "lab-data/events.jsonl"),
+	}
+	if !events.ValidAgentID(cfg.AgentID) {
+		return Honeypot{}, fmt.Errorf("AGENT_ID %q: 3-64 chars, lowercase letters, digits, dash", cfg.AgentID)
+	}
+	var err error
+	if cfg.AllowPublicBind, err = envBool(getenv, "HONEYPOT_ALLOW_PUBLIC_BIND"); err != nil {
+		return Honeypot{}, err
+	}
+	for _, addr := range []string{cfg.SSHAddr, cfg.HTTPAddr} {
+		if err := CheckBind(addr, cfg.AllowPublicBind); err != nil {
+			return Honeypot{}, err
+		}
 	}
 	return cfg, nil
 }
@@ -54,7 +82,7 @@ func CheckBind(addr string, allowPublic bool) error {
 	if allowPublic || IsLoopbackHost(host) {
 		return nil
 	}
-	return fmt.Errorf("listen address %q is not loopback; set API_ALLOW_PUBLIC_BIND=true only inside an isolated container", addr)
+	return fmt.Errorf("listen address %q is not loopback; set the matching *_ALLOW_PUBLIC_BIND=true only inside an isolated container", addr)
 }
 
 // IsLoopbackHost reports whether host is "localhost" or a loopback IP.
@@ -65,4 +93,23 @@ func IsLoopbackHost(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+func envOr(getenv func(string) string, key, def string) string {
+	if v := getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envBool(getenv func(string) string, key string) (bool, error) {
+	v := getenv(key)
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", key, err)
+	}
+	return b, nil
 }

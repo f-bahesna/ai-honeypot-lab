@@ -99,6 +99,9 @@ type Event struct {
 	Attributes map[string]string `json:"attributes,omitempty"`
 }
 
+// ValidAgentID reports whether id is an acceptable agent identifier.
+func ValidAgentID(id string) bool { return agentIDPattern.MatchString(id) }
+
 // NewID returns a random UUIDv4 string.
 func NewID() string {
 	var b [16]byte
@@ -128,7 +131,7 @@ func (e *Event) Validate(now time.Time) error {
 	if !idPattern.MatchString(e.ID) {
 		errs = append(errs, errors.New("id: must be a lowercase UUIDv4"))
 	}
-	if !agentIDPattern.MatchString(e.AgentID) {
+	if !ValidAgentID(e.AgentID) {
 		errs = append(errs, errors.New("agent_id: 3-64 chars, lowercase letters, digits, dash"))
 	}
 	if !knownTypes[e.Type] {

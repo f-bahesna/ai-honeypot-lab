@@ -1,5 +1,7 @@
 # Local lab only. Nothing here is meant to be reachable from another machine.
 #
+# Services: postgres, api, honeypot-agent (events: `make logs`).
+#
 # Networks:
 #   backend  - internal: true, no route to the internet or the host. Postgres lives only here.
 #   edge     - the API's published port, bound to 127.0.0.1 on the host.
@@ -53,6 +55,24 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  honeypot-agent:
+    <<: *hardening
+    image: ai-honeypot-lab:dev
+    build: .
+    entrypoint: ["/usr/local/bin/honeypot-agent"]
+    environment:
+      AGENT_ID: honeypot-01
+      HONEYPOT_SSH_ADDR: 0.0.0.0:2222
+      HONEYPOT_HTTP_ADDR: 0.0.0.0:8081
+      HONEYPOT_ALLOW_PUBLIC_BIND: "true" # container-internal; host side is 127.0.0.1 below
+      EVENTS_FILE: /data/events.jsonl
+    tmpfs:
+      - /data:uid=65532,gid=65532,mode=0700
+    ports:
+      - "127.0.0.1:2222:2222"
+      - "127.0.0.1:8081:8081"
+    networks: [edge] # no database access: it does not need it
 
 networks:
   backend:

@@ -39,12 +39,12 @@ flowchart LR
 
 | Component | Responsibility | Phase |
 |---|---|---|
-| `internal/events` | The event shape, validation, text cleaning. Shared by everyone. | 1 |
-| `internal/config` | Env settings. Refuses non-loopback listen addresses unless opted in. | 1 |
+| `internal/events` | The event shape, validation, text cleaning, JSON Lines output. Shared by everyone. | 1 ✅ |
+| `internal/config` | Env settings. Refuses non-loopback listen addresses unless opted in. | 1 ✅ |
 | `cmd/api` + `internal/api` | Central server: health (Phase 1), ingest, agents, queries, reports. | 1, 4, 6 |
-| `internal/monitoring` (honeypot) | Low-interaction fake SSH and HTTP listeners. Record, never execute. | 2 |
+| `internal/honeypot` | Low-interaction fake SSH and HTTP services. Record, never execute. | 2 ✅ |
 | `internal/detection` | Baseline of SHA-256 hashes for one test directory; diff on each scan. | 3 |
-| `cmd/honeypot-agent` | Runs honeypot + file monitor, spools events, sends them with retries. | 2, 3, 4 |
+| `cmd/honeypot-agent` | Runs honeypot (Phase 2 ✅: writes `lab-data/events.jsonl`) + file monitor, then sends events with retries. | 2, 3, 4 |
 | `internal/storage` | PostgreSQL access. Insert with `ON CONFLICT (id) DO NOTHING`. | 4 |
 | `internal/intelligence` | Load CISA KEV and NVD-style CVE JSON, match against an inventory file. | 5 |
 | `internal/probe` + `cmd/security-probe` | Banner/version checks against allowlisted local targets only. | 5 |
