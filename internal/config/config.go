@@ -9,8 +9,10 @@ package config
 import (
 	"fmt"
 	"net"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 )
@@ -39,25 +41,40 @@ func LoadAPI(getenv func(string) string) (API, error) {
 
 // Honeypot holds the honeypot agent settings.
 type Honeypot struct {
-	AgentID         string
-	SSHAddr         string
-	HTTPAddr        string
-	EventsFile      string // JSON Lines output; empty disables the file
+	AgentID  string
+	SSHAddr  string
+	HTTPAddr string
+	// DataDir is the only directory the agent writes to or monitors.
+	// The watched directory is always DataDir/watched and cannot be pointed
+	// anywhere else, so the file monitor can never scan host files.
+	DataDir         string
+	FIMInterval     time.Duration
 	AllowPublicBind bool
 }
+
+func (h Honeypot) EventsFile() string   { return filepath.Join(h.DataDir, "events.jsonl") }
+func (h Honeypot) WatchedDir() string   { return filepath.Join(h.DataDir, "watched") }
+func (h Honeypot) BaselineFile() string { return filepath.Join(h.DataDir, "baseline.json") }
 
 // LoadHoneypot reads honeypot agent settings.
 func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 	cfg := Honeypot{
-		AgentID:    envOr(getenv, "AGENT_ID", "honeypot-01"),
-		SSHAddr:    envOr(getenv, "HONEYPOT_SSH_ADDR", "127.0.0.1:2222"),
-		HTTPAddr:   envOr(getenv, "HONEYPOT_HTTP_ADDR", "127.0.0.1:8081"),
-		EventsFile: envOr(getenv, "EVENTS_FILE", "lab-data/events.jsonl"),
+		AgentID:  envOr(getenv, "AGENT_ID", "honeypot-01"),
+		SSHAddr:  envOr(getenv, "HONEYPOT_SSH_ADDR", "127.0.0.1:2222"),
+		HTTPAddr: envOr(getenv, "HONEYPOT_HTTP_ADDR", "127.0.0.1:8081"),
+		DataDir:  filepath.Clean(envOr(getenv, "LAB_DATA_DIR", "lab-data")),
 	}
 	if !events.ValidAgentID(cfg.AgentID) {
 		return Honeypot{}, fmt.Errorf("AGENT_ID %q: 3-64 chars, lowercase letters, digits, dash", cfg.AgentID)
 	}
-	var err error
+	if cfg.DataDir == "/" || cfg.DataDir == "." {
+		return Honeypot{}, fmt.Errorf("LAB_DATA_DIR %q: use a dedicated directory such as lab-data", cfg.DataDir)
+	}
+	interval, err := time.ParseDuration(envOr(getenv, "FIM_INTERVAL", "5s"))
+	if err != nil || interval < time.Second || interval > time.Hour {
+		return Honeypot{}, fmt.Errorf("FIM_INTERVAL %q: a duration between 1s and 1h", getenv("FIM_INTERVAL"))
+	}
+	cfg.FIMInterval = interval
 	if cfg.AllowPublicBind, err = envBool(getenv, "HONEYPOT_ALLOW_PUBLIC_BIND"); err != nil {
 		return Honeypot{}, err
 	}

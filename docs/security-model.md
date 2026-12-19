@@ -21,7 +21,7 @@
 | Honeypot resource limits | SSH: max 64 connections, 30 s per connection, 6 auth tries. HTTP: 8 KiB body and header caps, timeouts. Excess connections are dropped without events. | `internal/honeypot` | `ssh_test.go` |
 | No execution | The SSH honeypot rejects every login, so no session or shell ever exists. The HTTP honeypot only reads and records. | `internal/honeypot` | `ssh_test.go` |
 | Private event files | `lab-data/` is created `0700`, `events.jsonl` `0600`, and both are git-ignored. | `cmd/honeypot-agent` | `main_test.go` |
-| Filesystem scope | File monitor accepts one root directory and rejects paths that escape it. | Phase 3 | Phase 3 |
+| Filesystem scope | The agent writes and watches only `LAB_DATA_DIR` (default `lab-data`, `/` and `.` refused). The watched folder is fixed to `LAB_DATA_DIR/watched` and is not configurable. Files are opened through `os.Root`, and symlinks are skipped, so nothing outside the folder is read. A scan stops at 10,000 files. | `internal/config`, `internal/detection` | `snapshot_test.go` (symlink to an outside secret is not read), `config_test.go` |
 | Agent identity | Per-agent token, hashed at rest, sent as `Authorization: Bearer`. | Phase 4 | Phase 4 |
 | Probe scope | Target allowlist (loopback and the compose mock target). No exploit payloads, no credential guessing. | Phase 5 | Phase 5 |
 | AI scope | The analyzer has no tools that change state. Event text is passed as quoted data, and output must parse as the report JSON schema. | Phase 6 | Phase 6 |

@@ -3,7 +3,7 @@ SHELL := /bin/bash
 COMPOSE ?= docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help test cover lint build run-api run-honeypot simulate events up down logs psql health clean
+.PHONY: help test cover lint build run-api run-honeypot baseline simulate simulate-files events up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-10s %s\n", $$1, $$2}'
@@ -25,14 +25,20 @@ build: ## Build binaries into ./bin
 run-api: ## Run the API on the host (127.0.0.1:8080)
 	go run ./cmd/api
 
-run-honeypot: ## Run the honeypot on the host (SSH 127.0.0.1:2222, HTTP 127.0.0.1:8081)
+baseline: ## Seed lab-data/watched with 2 files and save them as the trusted baseline
+	./scripts/seed-watched.sh
+
+run-honeypot: ## Run honeypot + file monitor on the host (SSH :2222, HTTP :8081, lab-data/watched)
 	go run ./cmd/honeypot-agent
 
 simulate: ## Send fake attacks to the local honeypot
 	./scripts/simulate-attacks.sh
 
+simulate-files: ## Change files in lab-data/watched like an intruder (takes ~40 s)
+	./scripts/simulate-file-changes.sh
+
 events: ## Show recorded honeypot events as a table
-	@jq -r '[.occurred_at, .type, .severity, (.attributes.indicator // "-"), .summary] | @tsv' lab-data/events.jsonl
+	@jq -r '[.occurred_at[11:19], .type, .severity, (.attributes.indicator // .attributes.reason // "-"), .summary] | @tsv' lab-data/events.jsonl
 
 up: .env ## Start Postgres + API in Docker
 	$(COMPOSE) up -d --build

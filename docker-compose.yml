@@ -66,7 +66,7 @@ services:
       HONEYPOT_SSH_ADDR: 0.0.0.0:2222
       HONEYPOT_HTTP_ADDR: 0.0.0.0:8081
       HONEYPOT_ALLOW_PUBLIC_BIND: "true" # container-internal; host side is 127.0.0.1 below
-      EVENTS_FILE: /data/events.jsonl
+      LAB_DATA_DIR: /data # events.jsonl, baseline.json, watched/
     tmpfs:
       - /data:uid=65532,gid=65532,mode=0700
     ports:

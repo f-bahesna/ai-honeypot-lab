@@ -25,7 +25,7 @@ var errDenied = errors.New("permission denied")
 // clients and bots get far enough to send credentials) and then rejects
 // every login. There is no shell: nothing is ever executed.
 type SSH struct {
-	Rec         *Recorder
+	Rec         *events.Recorder
 	HostKey     ssh.Signer
 	MaxConns    int           // concurrent connections; extra ones are dropped. Default 64.
 	ConnTimeout time.Duration // hard limit per connection. Default 30s.
@@ -49,7 +49,7 @@ func (s *SSH) config() *ssh.ServerConfig {
 			attrs := s.connAttrs(c)
 			attrs["method"] = "password"
 			attrs["password_len"] = strconv.Itoa(len(pw)) // never the password itself
-			s.Rec.record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:ssh",
+			s.Rec.Record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:ssh",
 				"SSH password attempt user="+c.User(), attrs)
 			return nil, errDenied
 		},
@@ -58,7 +58,7 @@ func (s *SSH) config() *ssh.ServerConfig {
 			attrs["method"] = "publickey"
 			attrs["key_type"] = key.Type()
 			attrs["key_fingerprint"] = ssh.FingerprintSHA256(key)
-			s.Rec.record(events.TypeHoneypotAuthAttempt, events.SeverityLow, "honeypot:ssh",
+			s.Rec.Record(events.TypeHoneypotAuthAttempt, events.SeverityLow, "honeypot:ssh",
 				"SSH public key offered user="+c.User(), attrs)
 			return nil, errDenied
 		},
@@ -125,7 +125,7 @@ func (s *SSH) handle(ctx context.Context, conn net.Conn, cfg *ssh.ServerConfig) 
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 
 	ip, port := splitAddr(conn.RemoteAddr().String())
-	s.Rec.record(events.TypeHoneypotConnection, events.SeverityLow, "honeypot:ssh",
+	s.Rec.Record(events.TypeHoneypotConnection, events.SeverityLow, "honeypot:ssh",
 		"TCP connection to fake SSH service",
 		map[string]string{"service": "ssh", "remote_ip": ip, "remote_port": port})
 

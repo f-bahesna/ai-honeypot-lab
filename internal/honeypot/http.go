@@ -26,7 +26,7 @@ const loginPage = `<!doctype html><html><head><title>Admin Login</title></head><
 <button>Sign in</button></form></body></html>`
 
 // HTTP is a fake admin panel. Every request becomes one event.
-type HTTP struct{ Rec *Recorder }
+type HTTP struct{ Rec *events.Recorder }
 
 // Handler returns the honeypot handler. It deliberately does not use
 // http.ServeMux, which would clean "../" out of paths before we can see it.
@@ -54,7 +54,7 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 		// to spot empty or dictionary-style attempts.
 		attrs["username"] = user
 		attrs["password_len"] = strconv.Itoa(len(r.PostForm.Get("password")))
-		h.Rec.record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:http",
+		h.Rec.Record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:http",
 			"HTTP login attempt user="+user, attrs)
 		writeHTML(w, http.StatusUnauthorized, `<p>Invalid username or password.</p>`)
 		return
@@ -74,7 +74,7 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 		attrs["indicator"] = ind.Name
 		summary = ind.Name + ": " + summary
 	}
-	h.Rec.record(ind.Type, ind.Severity, "honeypot:http", summary, attrs)
+	h.Rec.Record(ind.Type, ind.Severity, "honeypot:http", summary, attrs)
 
 	switch r.URL.Path {
 	case "/", "/admin", "/login":

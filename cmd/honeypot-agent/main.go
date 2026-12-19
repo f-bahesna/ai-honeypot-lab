@@ -1,56 +1,81 @@
-// Command honeypot-agent runs the decoy services and writes every observation
-// as one JSON line to stdout and to EVENTS_FILE. Logs go to stderr, so
+// Command honeypot-agent runs the decoy services and the file integrity
+// monitor. Every observation is written as one JSON line to stdout and to
+// <LAB_DATA_DIR>/events.jsonl. Logs go to stderr, so
 // `honeypot-agent | jq` shows only events.
 //
-// Phase 4 adds sending these events to the central API.
+// Usage:
+//
+//	honeypot-agent           run honeypot + file monitor
+//	honeypot-agent baseline  (re)create the file baseline and exit
+//
+// Phase 4 adds sending events to the central API.
 package main
 
 import (
 	"context"
+	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/config"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/detection"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/honeypot"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := start(ctx, os.Getenv, os.Stdout, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
+	code := start(ctx, os.Args[1:], os.Getenv, os.Stdout, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
 	stop()
 	os.Exit(code)
 }
 
 // start is main without process side effects. It returns the exit code.
-func start(ctx context.Context, getenv func(string) string, stdout io.Writer, log *slog.Logger) int {
+func start(ctx context.Context, args []string, getenv func(string) string, stdout io.Writer, log *slog.Logger) int {
 	cfg, err := config.LoadHoneypot(getenv)
 	if err != nil {
 		log.Error("config", "err", err)
 		return 1
 	}
-
-	out := stdout
-	if cfg.EventsFile != "" {
-		// 0700/0600: the file holds attacker data and usernames; keep it private.
-		if err := os.MkdirAll(filepath.Dir(cfg.EventsFile), 0o700); err != nil {
-			log.Error("events dir", "err", err)
-			return 1
-		}
-		f, err := os.OpenFile(cfg.EventsFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			log.Error("events file", "err", err)
-			return 1
-		}
-		defer f.Close()
-		out = io.MultiWriter(stdout, f)
+	// 0700: the data dir holds attacker data, usernames and file hashes.
+	if err := os.MkdirAll(cfg.WatchedDir(), 0o700); err != nil {
+		log.Error("data dir", "err", err)
+		return 1
 	}
-	rec := &honeypot.Recorder{AgentID: cfg.AgentID, Sink: events.NewJSONLines(out), Log: log}
+
+	if len(args) > 0 && args[0] == "baseline" {
+		snap, err := makeBaseline(cfg)
+		if err != nil {
+			log.Error("baseline", "err", err)
+			return 1
+		}
+		log.Info("baseline saved", "file", cfg.BaselineFile(), "files", len(snap))
+		return 0
+	}
+
+	baseline, err := detection.LoadBaseline(cfg.BaselineFile())
+	if errors.Is(err, fs.ErrNotExist) {
+		// First run: trust what is there now. Documented in Module 2.
+		baseline, err = makeBaseline(cfg)
+		log.Info("no baseline found; created one from the current files", "files", len(baseline))
+	}
+	if err != nil {
+		log.Error("baseline", "err", err)
+		return 1
+	}
+
+	f, err := os.OpenFile(cfg.EventsFile(), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		log.Error("events file", "err", err)
+		return 1
+	}
+	defer f.Close()
+	rec := &events.Recorder{AgentID: cfg.AgentID, Sink: events.NewJSONLines(io.MultiWriter(stdout, f)), Log: log}
 
 	hostKey, err := honeypot.NewEphemeralHostKey()
 	if err != nil {
@@ -68,23 +93,39 @@ func start(ctx context.Context, getenv func(string) string, stdout io.Writer, lo
 		log.Error("listen http", "err", err)
 		return 1
 	}
-	log.Info("honeypot running", "agent_id", cfg.AgentID, "ssh", sshLn.Addr().String(),
-		"http", httpLn.Addr().String(), "events_file", cfg.EventsFile)
+	log.Info("agent running", "agent_id", cfg.AgentID, "ssh", sshLn.Addr().String(),
+		"http", httpLn.Addr().String(), "watched_dir", cfg.WatchedDir(), "fim_interval", cfg.FIMInterval.String())
 
-	// If either service fails, stop the other one too.
+	// If any service fails, stop the others too.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	errs := make(chan error, 2)
-	go func() { errs <- (&honeypot.SSH{Rec: rec, HostKey: hostKey}).Serve(ctx, sshLn) }()
-	go func() { errs <- (&honeypot.HTTP{Rec: rec}).Serve(ctx, httpLn) }()
+	services := []func() error{
+		func() error { return (&honeypot.SSH{Rec: rec, HostKey: hostKey}).Serve(ctx, sshLn) },
+		func() error { return (&honeypot.HTTP{Rec: rec}).Serve(ctx, httpLn) },
+		func() error {
+			return (&detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}).Run(ctx)
+		},
+	}
+	errs := make(chan error, len(services))
+	for _, svc := range services {
+		go func() { errs <- svc() }()
+	}
 	code := 0
-	for range 2 {
+	for range services {
 		if err := <-errs; err != nil {
 			log.Error("service stopped", "err", err)
 			code = 1
 			cancel()
 		}
 	}
-	log.Info("honeypot stopped")
+	log.Info("agent stopped")
 	return code
+}
+
+func makeBaseline(cfg config.Honeypot) (detection.Snapshot, error) {
+	snap, err := detection.Scan(cfg.WatchedDir())
+	if err != nil {
+		return nil, err
+	}
+	return snap, detection.SaveBaseline(cfg.BaselineFile(), snap)
 }

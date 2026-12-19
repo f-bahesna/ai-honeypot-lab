@@ -3,7 +3,7 @@
 A small, runnable Go project that teaches how honeypots, file integrity monitoring, vulnerability intelligence and AI-assisted analysis fit together.
 It is a learning lab, not a security product.
 
-> **Status:** Phase 2 of 7 done (foundation + fake SSH/HTTP honeypot that records attacks as events).
+> **Status:** Phase 3 of 7 done (foundation, fake SSH/HTTP honeypot, file change detection).
 > See [docs/learning-path.md](docs/learning-path.md) for what each phase adds.
 
 ## Architecture
@@ -55,6 +55,17 @@ honeypot.command      high    command_injection  command_injection: HTTP GET /cg
 honeypot.command      high    jndi_lookup        jndi_lookup: HTTP GET /
 ```
 
+Try file change detection (Module 2):
+
+```bash
+make baseline        # save 2 known-good files as the trusted state
+make run-honeypot    # terminal 1 (runs the file monitor too)
+make simulate-files  # terminal 2: change, add, chmod, delete files (~40 s)
+make events
+```
+
+Expected: `file.created high high-risk file name file created: shell.php` among 5 file events.
+
 With Docker (API + PostgreSQL + honeypot, all on 127.0.0.1):
 
 ```bash
@@ -69,7 +80,7 @@ make down
 |---|---|---|---|
 | 0 | Foundation: event contract, safe defaults | 1 | Done |
 | 1 | Honeypot fundamentals | 2 | Done |
-| 2 | State change detection | 3 | Planned |
+| 2 | State change detection | 3 | Done |
 | 3 | Security event pipeline | 4 | Planned |
 | 4 | Vulnerability intelligence + safe probe | 5 | Planned |
 | 5 | AI security analyzer | 6 | Planned |
@@ -87,7 +98,9 @@ Run `make` to list them all.
 | `make test` | Full test suite with the race detector |
 | `make cover` | Tests with a coverage total |
 | `make lint` | `gofmt` check and `go vet` |
-| `make run-honeypot` | Run the honeypot on the host |
+| `make baseline` | Seed `lab-data/watched` and save it as the trusted baseline |
+| `make run-honeypot` | Run the honeypot and file monitor on the host |
+| `make simulate-files` | Change watched files like an intruder |
 | `make simulate` | Send fake attacks to the local honeypot |
 | `make events` | Show recorded events as a table (needs `jq`) |
 | `make up` / `make down` | Start / stop the Docker lab |

@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func env(m map[string]string) func(string) string {
@@ -72,9 +73,12 @@ func TestLoadHoneypot_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", EventsFile: "lab-data/events.jsonl"}
+	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", DataDir: "lab-data", FIMInterval: 5 * time.Second}
 	if cfg != want {
 		t.Fatalf("got %+v", cfg)
+	}
+	if cfg.EventsFile() != "lab-data/events.jsonl" || cfg.WatchedDir() != "lab-data/watched" || cfg.BaselineFile() != "lab-data/baseline.json" {
+		t.Errorf("paths %s %s %s", cfg.EventsFile(), cfg.WatchedDir(), cfg.BaselineFile())
 	}
 }
 
@@ -95,8 +99,13 @@ func TestLoadHoneypot_RefusesPublicBind(t *testing.T) {
 
 func TestLoadHoneypot_BadInput(t *testing.T) {
 	for name, m := range map[string]map[string]string{
-		"bad agent id": {"AGENT_ID": "Bad Agent"},
-		"bad bool":     {"HONEYPOT_ALLOW_PUBLIC_BIND": "yes please"},
+		"bad agent id":  {"AGENT_ID": "Bad Agent"},
+		"bad bool":      {"HONEYPOT_ALLOW_PUBLIC_BIND": "yes please"},
+		"root data dir": {"LAB_DATA_DIR": "/"},
+		"cwd data dir":  {"LAB_DATA_DIR": "./"},
+		"bad interval":  {"FIM_INTERVAL": "soon"},
+		"too fast":      {"FIM_INTERVAL": "10ms"},
+		"too slow":      {"FIM_INTERVAL": "2h"},
 	} {
 		if _, err := LoadHoneypot(env(m)); err == nil {
 			t.Errorf("%s: want error", name)
