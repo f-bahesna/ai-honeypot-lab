@@ -10,27 +10,56 @@ func env(m map[string]string) func(string) string {
 	return func(k string) string { return m[k] }
 }
 
+// apiEnv is a valid API environment plus overrides.
+func apiEnv(over map[string]string) func(string) string {
+	m := map[string]string{
+		"DATABASE_URL":       "postgres://lab:pw@127.0.0.1:55432/db",
+		"API_ADMIN_TOKEN":    "admin-0123456789abcdef0123",
+		"AGENT_ENROLL_TOKEN": "enroll-0123456789abcdef012",
+	}
+	for k, v := range over {
+		m[k] = v
+	}
+	return env(m)
+}
+
 func TestLoadAPI_DefaultsToLoopback(t *testing.T) {
-	cfg, err := LoadAPI(env(nil))
+	cfg, err := LoadAPI(apiEnv(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != "127.0.0.1:8080" || cfg.AllowPublicBind {
+	if cfg.Addr != "127.0.0.1:8080" || cfg.AllowPublicBind || cfg.DatabaseURL == "" {
 		t.Fatalf("unexpected default %+v", cfg)
+	}
+}
+
+// Security boundary: no default or weak keys, and agents never get the admin key.
+func TestLoadAPI_TokensAndDatabase(t *testing.T) {
+	cases := map[string]map[string]string{
+		"no database":         {"DATABASE_URL": ""},
+		"no admin token":      {"API_ADMIN_TOKEN": ""},
+		"short enroll token":  {"AGENT_ENROLL_TOKEN": "short"},
+		"placeholder token":   {"API_ADMIN_TOKEN": "replace-with-random-admin-token"},
+		"same token for both": {"AGENT_ENROLL_TOKEN": "admin-0123456789abcdef0123"},
+	}
+	for name, m := range cases {
+		if _, err := LoadAPI(apiEnv(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
 	}
 }
 
 // Security boundary: the API refuses to listen publicly unless explicitly told.
 func TestLoadAPI_RefusesPublicBindByDefault(t *testing.T) {
 	for _, addr := range []string{"0.0.0.0:8080", ":8080", "[::]:8080", "192.168.1.10:8080", "example.com:8080"} {
-		if _, err := LoadAPI(env(map[string]string{"API_ADDR": addr})); err == nil {
+		if _, err := LoadAPI(apiEnv(map[string]string{"API_ADDR": addr})); err == nil {
 			t.Errorf("%s: want refusal", addr)
 		}
 	}
 }
 
 func TestLoadAPI_AllowsPublicBindWhenOptedIn(t *testing.T) {
-	cfg, err := LoadAPI(env(map[string]string{"API_ADDR": "0.0.0.0:8080", "API_ALLOW_PUBLIC_BIND": "true"}))
+	cfg, err := LoadAPI(apiEnv(map[string]string{"API_ADDR": "0.0.0.0:8080", "API_ALLOW_PUBLIC_BIND": "true"}))
 	if err != nil || !cfg.AllowPublicBind {
 		t.Fatalf("cfg=%+v err=%v", cfg, err)
 	}
@@ -44,7 +73,7 @@ func TestLoadAPI_BadInput(t *testing.T) {
 		"port letter": {"API_ADDR": "127.0.0.1:http"},
 	}
 	for name, m := range cases {
-		if _, err := LoadAPI(env(m)); err == nil {
+		if _, err := LoadAPI(apiEnv(m)); err == nil {
 			t.Errorf("%s: want error", name)
 		}
 	}
@@ -73,12 +102,21 @@ func TestLoadHoneypot_Defaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", DataDir: "lab-data", FIMInterval: 5 * time.Second}
+	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", DataDir: "lab-data",
+		FIMInterval: 5 * time.Second, ShipInterval: 2 * time.Second}
 	if cfg != want {
 		t.Fatalf("got %+v", cfg)
 	}
-	if cfg.EventsFile() != "lab-data/events.jsonl" || cfg.WatchedDir() != "lab-data/watched" || cfg.BaselineFile() != "lab-data/baseline.json" {
-		t.Errorf("paths %s %s %s", cfg.EventsFile(), cfg.WatchedDir(), cfg.BaselineFile())
+	if cfg.EventsFile() != "lab-data/events.jsonl" || cfg.WatchedDir() != "lab-data/watched" || cfg.BaselineFile() != "lab-data/baseline.json" ||
+		cfg.TokenFile() != "lab-data/agent-token" || cfg.OffsetFile() != "lab-data/shipped.offset" {
+		t.Errorf("paths %s %s %s %s %s", cfg.EventsFile(), cfg.WatchedDir(), cfg.BaselineFile(), cfg.TokenFile(), cfg.OffsetFile())
+	}
+}
+
+func TestLoadHoneypot_APIURL(t *testing.T) {
+	cfg, err := LoadHoneypot(env(map[string]string{"API_URL": "http://api:8080/", "AGENT_ENROLL_TOKEN": "e", "SHIP_INTERVAL": "500ms"}))
+	if err != nil || cfg.APIURL != "http://api:8080" || cfg.EnrollToken != "e" || cfg.ShipInterval != 500*time.Millisecond {
+		t.Fatalf("cfg %+v err %v", cfg, err)
 	}
 }
 
@@ -106,6 +144,12 @@ func TestLoadHoneypot_BadInput(t *testing.T) {
 		"bad interval":  {"FIM_INTERVAL": "soon"},
 		"too fast":      {"FIM_INTERVAL": "10ms"},
 		"too slow":      {"FIM_INTERVAL": "2h"},
+		"bad ship":      {"SHIP_INTERVAL": "1ms"},
+		"ftp api url":   {"API_URL": "ftp://api:21"},
+		"api url creds": {"API_URL": "http://user:pw@api:8080"},
+		"api url query": {"API_URL": "http://api:8080?x=1"},
+		"api url bad":   {"API_URL": "http://%zz"},
+		"api url host":  {"API_URL": "http://"},
 	} {
 		if _, err := LoadHoneypot(env(m)); err == nil {
 			t.Errorf("%s: want error", name)

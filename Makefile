@@ -2,17 +2,24 @@
 SHELL := /bin/bash
 COMPOSE ?= docker compose
 
+# Settings from .env (if present) become environment variables for every target.
+-include .env
+export
+
 .DEFAULT_GOAL := help
-.PHONY: help test cover lint build run-api run-honeypot baseline simulate simulate-files events up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate up down logs psql health clean
 
 help: ## List targets
-	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-15s %s\n", $$1, $$2}'
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
 
-test: ## Run the full test suite (race detector on)
-	go test -race -count=1 ./...
+test: ## Run tests that need no database (race detector on)
+	TEST_DATABASE_URL= go test -race -count=1 ./...
 
-cover: ## Test with coverage summary
-	go test -count=1 -coverprofile=coverage.out ./...
+test-db: .env db-start ## Run ALL tests, including the Postgres ones
+	go test -race -count=1 -p 1 ./...
+
+cover: .env db-start ## All tests with coverage summary (needs the local database)
+	go test -count=1 -p 1 -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out | tail -1
 
 lint: ## gofmt check + go vet
@@ -22,14 +29,26 @@ lint: ## gofmt check + go vet
 build: ## Build binaries into ./bin
 	go build -o bin/ ./cmd/...
 
-run-api: ## Run the API on the host (127.0.0.1:8080)
+db-start: .env ## Start the lab's own Postgres (127.0.0.1:55432, data in lab-data/postgres)
+	@./scripts/db.sh start
+
+db-stop: ## Stop the lab's Postgres
+	@./scripts/db.sh stop
+
+db-psql: .env ## Open psql on the lab database
+	PGPASSWORD="$(POSTGRES_PASSWORD)" psql -h 127.0.0.1 -p $(LAB_PG_PORT) -U $(POSTGRES_USER) $(POSTGRES_DB)
+
+run-api: .env db-start ## Run the API on the host (127.0.0.1:8080)
 	go run ./cmd/api
 
 baseline: ## Seed lab-data/watched with 2 files and save them as the trusted baseline
 	./scripts/seed-watched.sh
 
-run-honeypot: ## Run honeypot + file monitor on the host (SSH :2222, HTTP :8081, lab-data/watched)
+run-honeypot: .env ## Run honeypot + file monitor on the host (SSH :2222, HTTP :8081, lab-data/watched)
 	go run ./cmd/honeypot-agent
+
+run-honeypot-online: .env ## Same as run-honeypot, and send every event to the API (start make run-api first)
+	API_URL=http://127.0.0.1:$${API_HOST_PORT:-8080} go run ./cmd/honeypot-agent
 
 simulate: ## Send fake attacks to the local honeypot
 	./scripts/simulate-attacks.sh
@@ -37,10 +56,25 @@ simulate: ## Send fake attacks to the local honeypot
 simulate-files: ## Change files in lab-data/watched like an intruder (takes ~40 s)
 	./scripts/simulate-file-changes.sh
 
-events: ## Show recorded honeypot events as a table
+events: ## Show recorded honeypot events as a table (from the local file)
 	@jq -r '[.occurred_at[11:19], .type, .severity, (.attributes.indicator // .attributes.reason // "-"), .summary] | @tsv' lab-data/events.jsonl
 
-up: .env ## Start Postgres + API in Docker
+api-events: ## Show events stored in the central database (via the API, admin token)
+	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/events?limit=$${LIMIT:-20}" \
+	  | jq -r '.events[] | [.occurred_at[11:19], .agent_id, .type, .severity, .summary] | @tsv'
+
+agents: ## List registered agents (via the API, admin token)
+	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/agents" \
+	  | jq -r '.agents[] | [.id, .kind, .event_count, (.last_seen_at // "never")] | @tsv'
+
+agent-rotate: ## Give agent AGENT (default honeypot-01) a new token; the old one stops working
+	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \
+	  -d "{\"agent_id\":\"$${AGENT:-honeypot-01}\",\"kind\":\"honeypot\"}" \
+	  "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/agents/register" | jq -r .token > lab-data/agent-token.new
+	@chmod 600 lab-data/agent-token.new && mv lab-data/agent-token.new lab-data/agent-token
+	@echo "new token saved to lab-data/agent-token (the running agent picks it up on its next retry)"
+
+up: .env ## Start the whole lab in Docker (Postgres, API, honeypot agent)
 	$(COMPOSE) up -d --build
 
 down: ## Stop the lab (keeps data)
@@ -55,9 +89,14 @@ psql: ## Open a psql shell inside the Postgres container
 health: ## Call the API health endpoint
 	curl -fsS http://127.0.0.1:$${API_HOST_PORT:-8080}/healthz; echo
 
-clean: ## Delete lab-data/, build output and the Docker data volume (if Docker runs)
+clean: ## Delete lab-data/ (incl. the local database), build output and the Docker volumes
+	-./scripts/db.sh stop 2>/dev/null
 	-$(COMPOSE) down -v 2>/dev/null
 	rm -rf bin coverage.out lab-data
 
+# Copies .env.example and replaces both tokens with fresh random values.
 .env:
-	cp .env.example .env
+	sed -e "s/^API_ADMIN_TOKEN=.*/API_ADMIN_TOKEN=$$(openssl rand -hex 24)/" \
+	    -e "s/^AGENT_ENROLL_TOKEN=.*/AGENT_ENROLL_TOKEN=$$(openssl rand -hex 24)/" .env.example > .env
+	chmod 600 .env
+	@echo "created .env with random tokens"

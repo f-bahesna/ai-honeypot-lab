@@ -13,16 +13,20 @@
 | Boundary | Enforcement | Where | Tested |
 |---|---|---|---|
 | Loopback only | Binaries refuse `0.0.0.0`, `::`, empty host or LAN IPs unless the matching `API_ALLOW_PUBLIC_BIND` or `HONEYPOT_ALLOW_PUBLIC_BIND` is `true`. Compose publishes on `127.0.0.1` only. | `internal/config`, `docker-compose.yml` | `config_test.go` |
-| Database isolation | Postgres sits on an `internal: true` network and has no published port. | `docker-compose.yml` | Manual: `make up`, then `nc -z 127.0.0.1 5432` fails |
+| Database isolation | Docker: Postgres sits on an `internal: true` network with no published port, and the honeypot is not on that network. Host: `scripts/db.sh` listens on `127.0.0.1:55432` only, no Unix socket, password (scram-sha-256) required. | `docker-compose.yml`, `scripts/db.sh` | Manual: `lsof -iTCP:55432 -sTCP:LISTEN` shows only `127.0.0.1` |
 | Least privilege | Containers run as non-root, read-only root filesystem, all capabilities dropped, `no-new-privileges`. | `Dockerfile`, `docker-compose.yml` | Manual |
 | Untrusted input | Control characters stripped, every text field length-capped, IDs validated by strict patterns and never auto-fixed. | `internal/events` | `event_test.go` |
-| Slow clients | Read-header, read, write and idle timeouts, 16 KiB header cap. | `cmd/api` | Phase 4 adds body-size tests |
+| Slow or large requests | Read-header, read, write and idle timeouts, 16 KiB header cap, 1 MiB body cap, 100 events per batch, 500 rows per query. | `cmd/api`, `internal/api` | `api_test.go` (413 and 400 cases) |
 | No credential capture | Honeypots store the username and the password **length**, never the password. A real person who typed the wrong host would otherwise leak a real password. | `internal/honeypot` | `http_test.go`, `ssh_test.go` |
 | Honeypot resource limits | SSH: max 64 connections, 30 s per connection, 6 auth tries. HTTP: 8 KiB body and header caps, timeouts. Excess connections are dropped without events. | `internal/honeypot` | `ssh_test.go` |
 | No execution | The SSH honeypot rejects every login, so no session or shell ever exists. The HTTP honeypot only reads and records. | `internal/honeypot` | `ssh_test.go` |
 | Private event files | `lab-data/` is created `0700`, `events.jsonl` `0600`, and both are git-ignored. | `cmd/honeypot-agent` | `main_test.go` |
 | Filesystem scope | The agent writes and watches only `LAB_DATA_DIR` (default `lab-data`, `/` and `.` refused). The watched folder is fixed to `LAB_DATA_DIR/watched` and is not configurable. Files are opened through `os.Root`, and symlinks are skipped, so nothing outside the folder is read. A scan stops at 10,000 files. | `internal/config`, `internal/detection` | `snapshot_test.go` (symlink to an outside secret is not read), `config_test.go` |
-| Agent identity | Per-agent token, hashed at rest, sent as `Authorization: Bearer`. | Phase 4 | Phase 4 |
+| Agent identity | Per-agent 256-bit random token, only its SHA-256 is stored, sent as `Authorization: Bearer`. Saved on the agent as `lab-data/agent-token` (`0600`). | `internal/api`, `internal/store`, `internal/shipper` | `api_test.go`, `store_test.go`, `main_test.go` |
+| Least privilege keys | 3 keys: enroll (create a new agent only), agent (write own events only), admin (read, rotate). The honeypot never gets the admin key. The API refuses to start with a missing, short, placeholder, or shared admin/enroll token. Keys are compared in constant time. | `internal/config`, `internal/api` | `config_test.go`, `api_test.go` |
+| No spoofing between agents | Each event's `agent_id` must equal the agent the token belongs to, and event IDs are unique per agent, so one agent cannot claim or block another agent's events. | `internal/api`, `internal/store` | `api_test.go` (spoofed agent_id rejected) |
+| Server validates again | The API re-runs `Normalize()` and `Validate()` on every event, because a stolen agent token lets an attacker send anything. | `internal/api` | `api_test.go` (escape codes removed) |
+| No secret leaks in errors | Database errors return `internal error` to the client and are logged on the server only. A bad `DATABASE_URL` is reported without echoing it, since it contains the password. | `internal/api`, `internal/store` | `api_test.go`, `store_test.go` |
 | Probe scope | Target allowlist (loopback and the compose mock target). No exploit payloads, no credential guessing. | Phase 5 | Phase 5 |
 | AI scope | The analyzer has no tools that change state. Event text is passed as quoted data, and output must parse as the report JSON schema. | Phase 6 | Phase 6 |
 
@@ -32,4 +36,6 @@
 - Scanning any system you do not own.
 - Running exploits, brute-forcing credentials, or any destructive test.
 - TLS between agent and API. The lab uses plain HTTP on loopback; production needs TLS or mTLS.
+- Rate limiting and brute-force lockout on the API. Tokens are 256-bit random values, so guessing is not practical, but a production API still needs limits.
+- Rotating or truncating `events.jsonl`. If the file shrinks, the shipper resends it from the start (harmless, but slow for large files).
 - Guaranteeing detection. Rules and AI both miss things and both raise false alarms.

@@ -9,6 +9,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,6 +18,10 @@ import (
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 )
 
+// MinTokenLen is the shortest accepted admin or enroll token.
+// `make .env` generates 48 hex characters.
+const MinTokenLen = 24
+
 // API holds the central API settings.
 type API struct {
 	Addr string
@@ -24,11 +29,21 @@ type API struct {
 	// setup sets it, because inside a container the process must listen on
 	// 0.0.0.0 while Compose publishes the port on 127.0.0.1 of the host.
 	AllowPublicBind bool
+	DatabaseURL     string
+	AdminToken      string
+	EnrollToken     string
 }
 
 // LoadAPI reads API settings. getenv is injected so tests need no real env.
+// There are no default tokens: a server that starts with a guessable key is
+// worse than one that refuses to start.
 func LoadAPI(getenv func(string) string) (API, error) {
-	cfg := API{Addr: envOr(getenv, "API_ADDR", "127.0.0.1:8080")}
+	cfg := API{
+		Addr:        envOr(getenv, "API_ADDR", "127.0.0.1:8080"),
+		DatabaseURL: getenv("DATABASE_URL"),
+		AdminToken:  getenv("API_ADMIN_TOKEN"),
+		EnrollToken: getenv("AGENT_ENROLL_TOKEN"),
+	}
 	var err error
 	if cfg.AllowPublicBind, err = envBool(getenv, "API_ALLOW_PUBLIC_BIND"); err != nil {
 		return API{}, err
@@ -36,7 +51,25 @@ func LoadAPI(getenv func(string) string) (API, error) {
 	if err := CheckBind(cfg.Addr, cfg.AllowPublicBind); err != nil {
 		return API{}, err
 	}
+	if cfg.DatabaseURL == "" {
+		return API{}, fmt.Errorf("DATABASE_URL: required (see .env.example)")
+	}
+	for name, tok := range map[string]string{"API_ADMIN_TOKEN": cfg.AdminToken, "AGENT_ENROLL_TOKEN": cfg.EnrollToken} {
+		if err := checkToken(name, tok); err != nil {
+			return API{}, err
+		}
+	}
+	if cfg.AdminToken == cfg.EnrollToken {
+		return API{}, fmt.Errorf("API_ADMIN_TOKEN and AGENT_ENROLL_TOKEN must differ: agents must never hold the admin key")
+	}
 	return cfg, nil
+}
+
+func checkToken(name, tok string) error {
+	if len(tok) < MinTokenLen || strings.HasPrefix(tok, "replace-with") {
+		return fmt.Errorf("%s: required, at least %d characters (make .env generates one)", name, MinTokenLen)
+	}
+	return nil
 }
 
 // Honeypot holds the honeypot agent settings.
@@ -50,11 +83,17 @@ type Honeypot struct {
 	DataDir         string
 	FIMInterval     time.Duration
 	AllowPublicBind bool
+	// APIURL is the central API. Empty means offline: events go to the file only.
+	APIURL       string
+	EnrollToken  string
+	ShipInterval time.Duration
 }
 
 func (h Honeypot) EventsFile() string   { return filepath.Join(h.DataDir, "events.jsonl") }
 func (h Honeypot) WatchedDir() string   { return filepath.Join(h.DataDir, "watched") }
 func (h Honeypot) BaselineFile() string { return filepath.Join(h.DataDir, "baseline.json") }
+func (h Honeypot) TokenFile() string    { return filepath.Join(h.DataDir, "agent-token") }
+func (h Honeypot) OffsetFile() string   { return filepath.Join(h.DataDir, "shipped.offset") }
 
 // LoadHoneypot reads honeypot agent settings.
 func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
@@ -81,6 +120,19 @@ func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 	for _, addr := range []string{cfg.SSHAddr, cfg.HTTPAddr} {
 		if err := CheckBind(addr, cfg.AllowPublicBind); err != nil {
 			return Honeypot{}, err
+		}
+	}
+	ship, err := time.ParseDuration(envOr(getenv, "SHIP_INTERVAL", "2s"))
+	if err != nil || ship < 100*time.Millisecond || ship > time.Hour {
+		return Honeypot{}, fmt.Errorf("SHIP_INTERVAL %q: a duration between 100ms and 1h", getenv("SHIP_INTERVAL"))
+	}
+	cfg.ShipInterval = ship
+	cfg.APIURL = strings.TrimRight(getenv("API_URL"), "/")
+	cfg.EnrollToken = getenv("AGENT_ENROLL_TOKEN")
+	if cfg.APIURL != "" {
+		u, err := url.Parse(cfg.APIURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" {
+			return Honeypot{}, fmt.Errorf("API_URL %q: use http(s)://host:port with no user, password or query", cfg.APIURL)
 		}
 	}
 	return cfg, nil

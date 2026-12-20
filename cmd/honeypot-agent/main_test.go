@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +16,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/f-bahesna/ai-honeypot-lab/internal/api"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/store/storetest"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -171,5 +175,51 @@ func TestAgent_StartupFailures(t *testing.T) {
 				t.Fatalf("exit %d, want 1", code)
 			}
 		})
+	}
+}
+
+// Agent -> API -> Postgres: an attack on the honeypot ends up in the central
+// database, the agent registered itself, and its token file is private.
+func TestAgent_ShipsToAPI(t *testing.T) {
+	dbURL := storetest.URL(t) // skips without TEST_DATABASE_URL
+	db, err := store.Open(context.Background(), dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const admin, enroll = "admin-0123456789abcdef0123", "enroll-0123456789abcdef012"
+	apiSrv := httptest.NewServer(api.NewHandler(api.Config{Store: db, AdminToken: admin, EnrollToken: enroll, Now: time.Now, Log: quiet}))
+	defer apiSrv.Close()
+
+	data := filepath.Join(t.TempDir(), "lab")
+	httpAddr := freeAddr(t)
+	env := envMap(map[string]string{
+		"HONEYPOT_SSH_ADDR": freeAddr(t), "HONEYPOT_HTTP_ADDR": httpAddr, "LAB_DATA_DIR": data,
+		"API_URL": apiSrv.URL, "AGENT_ENROLL_TOKEN": enroll, "SHIP_INTERVAL": "100ms",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan int, 1)
+	go func() { done <- start(ctx, nil, env, io.Discard, quiet) }()
+
+	waitFor(t, "http honeypot", func() bool {
+		res, err := http.Get("http://" + httpAddr + "/.git/config")
+		if err == nil {
+			res.Body.Close()
+		}
+		return err == nil
+	})
+	waitFor(t, "event in database", func() bool {
+		got, err := db.ListEvents(context.Background(), store.EventFilter{AgentID: "honeypot-01", Limit: 10})
+		return err == nil && len(got) > 0 && got[0].Attributes["indicator"] == "sensitive_path"
+	})
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for path, want := range map[string]os.FileMode{filepath.Join(data, "agent-token"): 0o600, filepath.Join(data, "shipped.offset"): 0o600} {
+		fi, err := os.Stat(path)
+		if err != nil || fi.Mode().Perm() != want {
+			t.Errorf("%s: %v %v, want %v", path, fi, err, want)
+		}
 	}
 }

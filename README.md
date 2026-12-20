@@ -28,6 +28,7 @@ jq --version   # needs any version
 ```
 
 Missing one? On macOS: `brew install go jq`.
+Lesson 3 also needs PostgreSQL 17: `brew install postgresql@17` (no setup, the lab starts its own private copy).
 
 **Step 2. Get the code (1 minute)**
 
@@ -42,7 +43,7 @@ cd ai-honeypot-lab
 make test
 ```
 
-You should see 7 lines that start with `ok`.
+You should see 10 lines that start with `ok`.
 The first run may print `go: downloading go1.26.0`. That is normal: Go fetches the version this project needs.
 
 **Step 4. Start the trap (terminal 1)**
@@ -99,7 +100,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.
-Fixed rules make that guess, so it can be wrong in both directions (see "5 words you need" below).
+Fixed rules make that guess, so it can be wrong in both directions (see "6 words you need" below).
 
 ## Lesson 2: catch changed files (5 minutes)
 
@@ -124,7 +125,51 @@ This lesson watches one folder, `lab-data/watched`, and reports every change.
 The script also makes a 6th change and undoes it before the next check.
 Nothing reports it, and that is the lesson: a scanner that checks every 5 seconds cannot see what happens in between.
 
-## 5 words you need
+## Lesson 3: send events to a central server (10 minutes)
+
+One honeypot writing to one file is fine.
+Ten honeypots writing to ten files is a mess: you want one place to look.
+Now the agent sends every event to a central server (the API), and the API saves it in a database.
+
+You need **three terminal windows**.
+
+1. Terminal 1: stop the agent with `Ctrl+C`, then run `make run-api` (this also starts the lab's own database)
+2. Terminal 2: run `make run-honeypot-online`
+3. Terminal 3: run `make simulate`
+4. Terminal 3: run `make api-events`
+
+```text
+03:41:55  honeypot-01  honeypot.connection    low     TCP connection to fake SSH service
+03:41:55  honeypot-01  honeypot.connection    low     TCP connection to fake SSH service
+03:41:55  honeypot-01  honeypot.command       high    jndi_lookup: HTTP GET /
+03:41:55  honeypot-01  honeypot.connection    high    path_traversal: HTTP GET /static/../../etc/passwd
+03:41:55  honeypot-01  honeypot.command       high    command_injection: HTTP GET /cgi-bin/ping
+03:41:55  honeypot-01  honeypot.auth_attempt  medium  HTTP login attempt user=admin
+03:41:55  honeypot-01  honeypot.connection    medium  sensitive_path: HTTP GET /wp-login.php
+03:41:55  honeypot-01  honeypot.connection    medium  sensitive_path: HTTP GET /.env
+```
+
+✅ **Done: the events now live in a database, not only in a file.**
+The new column `honeypot-01` says which agent saw it.
+
+**Now break it on purpose (2 minutes):**
+
+1. Terminal 1: stop the API with `Ctrl+C`
+2. Terminal 3: run `make simulate` again. Terminal 2 now says `ship failed; will retry`
+3. Terminal 1: run `make run-api` again
+4. Wait up to 1 minute, then run `make agents`
+
+```text
+honeypot-01  honeypot  16  2026-12-20T03:42:11.898551Z
+```
+
+Before the crash the count was 8, after it is 16: nothing was lost.
+The agent kept the events in its file and sent them when the API came back.
+
+**Why nothing is ever saved twice:** every event has a unique ID.
+If the agent sends the same 8 events again (for example because the answer got lost), the database still has 8, not 16.
+
+## 6 words you need
 
 | Word | Meaning |
 |---|---|
@@ -133,6 +178,7 @@ Nothing reports it, and that is the lesson: a scanner that checks every 5 second
 | **Hash** | A fingerprint of a file's content. Change 1 byte and the fingerprint changes. |
 | **Baseline** | The saved fingerprints of files you trust. Every check compares against it. |
 | **False alarm / missed attack** | False alarm: a warning for something harmless. Missed attack: something bad with no warning. Every detection system has both. |
+| **Token** | A long secret string that works like a key card. The honeypot gets a key card that can only add events, never read them. |
 
 ## How the pieces fit
 
@@ -142,7 +188,7 @@ flowchart LR
   F["Changed files<br/>lab-data/watched"] --> M["File monitor"]
   H --> L["Event log<br/>lab-data/events.jsonl"]
   M --> L
-  L -. "lesson 3" .-> API["Central server + database"]
+  L -- "lesson 3: sent every 2 s" --> API["Central server + database"]
   API -. "lesson 5" .-> AI["AI helper<br/>explains, never acts"]
 ```
 
@@ -158,8 +204,9 @@ Full design and trade-offs: [docs/architecture.md](docs/architecture.md).
 | 0. Foundation | What a security event looks like, and safe defaults | 5 min |
 | 1. Honeypot | How attackers knock on a server | 10 min |
 | 2. File changes | Baselines, hashes, false alarms | 5 min |
+| 3. Central server | Sending events safely, retries, keys for each agent | 10 min |
 
-**Coming next:** 3. sending events to a central server, 4. checking software for known vulnerabilities, 5. AI helper, 6. managing many agents.
+**Coming next:** 4. checking software for known vulnerabilities, 5. AI helper, 6. managing many agents (registering agents and keys already work).
 
 Step-by-step exercises for each lesson: [docs/learning-path.md](docs/learning-path.md).
 Short theory: [docs/concepts.md](docs/concepts.md).
@@ -168,7 +215,7 @@ Short theory: [docs/concepts.md](docs/concepts.md).
 
 Yes, on your own machine. These rules are enforced by code and tests:
 
-1. Everything listens on `127.0.0.1` only, so other computers cannot reach it. The program refuses to start otherwise.
+1. Everything, including the database, listens on `127.0.0.1` only, so other computers cannot reach it. The programs refuse to start otherwise.
 2. The fake server never runs anything an attacker sends. Every login is rejected.
 3. Passwords are never saved, only their length.
 4. The file monitor only reads `lab-data/watched` and does not follow shortcuts (symlinks) out of it.
@@ -185,14 +232,18 @@ Details: [docs/security-model.md](docs/security-model.md).
 | `jq: command not found` | `brew install jq` (macOS) or `sudo apt install jq` (Ubuntu). |
 | `run 'make baseline' first` | Run `make baseline`, then try again. |
 | `make events` shows nothing | Terminal 1 must be running `make run-honeypot` while you run `make simulate`. |
+| `pg_ctl not found` | `brew install postgresql@17`, then run `make run-api` again. |
+| `ship failed; will retry` | The API is not running. Start `make run-api`; the agent catches up by itself. |
+| `already registered but ... agent-token is missing` | You deleted `lab-data/agent-token`. Run `make agent-rotate` while `make run-api` runs. |
+| `make api-events` says `Failed to connect` | Start `make run-api` first. |
 | SSH says `REMOTE HOST IDENTIFICATION HAS CHANGED` | Normal: the fake server makes a new key on every start. Add `-o UserKnownHostsFile=/dev/null` to your `ssh` command. |
 
 ## All commands
 
 Run `make` to see every command with a one-line description.
-The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make events`, `make clean` (deletes `lab-data/`).
+The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make events`, `make clean` (deletes `lab-data/`, including the lab database).
 
-Docker (`make up`) is included for later lessons but is not verified yet; use the commands above for now.
+Docker (`make up`) is included but not verified yet; use the commands above for now.
 
 ---
 

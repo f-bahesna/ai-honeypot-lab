@@ -3,15 +3,17 @@
 // <LAB_DATA_DIR>/events.jsonl. Logs go to stderr, so
 // `honeypot-agent | jq` shows only events.
 //
+// When API_URL is set, a shipper sends new lines of events.jsonl to the
+// central API. The API being down never stops the honeypot.
+//
 // Usage:
 //
-//	honeypot-agent           run honeypot + file monitor
+//	honeypot-agent           run honeypot + file monitor (+ shipper)
 //	honeypot-agent baseline  (re)create the file baseline and exit
-//
-// Phase 4 adds sending events to the central API.
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -26,6 +28,7 @@ import (
 	"github.com/f-bahesna/ai-honeypot-lab/internal/detection"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/honeypot"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/shipper"
 )
 
 func main() {
@@ -94,7 +97,8 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 		return 1
 	}
 	log.Info("agent running", "agent_id", cfg.AgentID, "ssh", sshLn.Addr().String(),
-		"http", httpLn.Addr().String(), "watched_dir", cfg.WatchedDir(), "fim_interval", cfg.FIMInterval.String())
+		"http", httpLn.Addr().String(), "watched_dir", cfg.WatchedDir(), "fim_interval", cfg.FIMInterval.String(),
+		"api", cmp.Or(cfg.APIURL, "offline (API_URL not set)"))
 
 	// If any service fails, stop the others too.
 	ctx, cancel := context.WithCancel(ctx)
@@ -105,6 +109,14 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 		func() error {
 			return (&detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}).Run(ctx)
 		},
+	}
+	if cfg.APIURL != "" {
+		sh := &shipper.Shipper{
+			APIURL: cfg.APIURL, AgentID: cfg.AgentID, Kind: "honeypot", EnrollToken: cfg.EnrollToken,
+			EventsFile: cfg.EventsFile(), OffsetFile: cfg.OffsetFile(), TokenFile: cfg.TokenFile(),
+			Interval: cfg.ShipInterval, Log: log,
+		}
+		services = append(services, func() error { return sh.Run(ctx) })
 	}
 	errs := make(chan error, len(services))
 	for _, svc := range services {

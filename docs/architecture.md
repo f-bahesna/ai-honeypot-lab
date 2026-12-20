@@ -8,7 +8,7 @@ flowchart LR
     subgraph agentbox["honeypot-agent"]
       HP["Honeypot listeners<br/>fake SSH :2222, fake HTTP :8081"]
       FIM["File monitor<br/>lab-data/watched only"]
-      Q["Retry spool<br/>(local file)"]
+      Q["events.jsonl + shipper<br/>sends from the saved offset"]
       HP --> Q
       FIM --> Q
     end
@@ -16,15 +16,15 @@ flowchart LR
     MOCK["mock-target<br/>(vulnerable-looking banners)"]
     subgraph central["api"]
       ING["Ingest + validate<br/>POST /v1/events"]
-      REG["Agents + health<br/>register, heartbeat"]
+      REG["Agents<br/>register, tokens, last seen"]
       AN["Analyzer<br/>rules first, then LLM"]
       INTEL["Vuln intel<br/>KEV / NVD JSON files"]
     end
     DB[("PostgreSQL<br/>internal network")]
     LLM["LLM provider<br/>mock (default) or real API"]
   end
-  Q -- "HTTPS-ready REST + agent token" --> ING
-  agentbox -- heartbeat --> REG
+  Q -- "REST + agent token" --> ING
+  Q -- "register once (enroll token)" --> REG
   PROBE -- "banner checks" --> MOCK
   PROBE -- "findings as events" --> ING
   INTEL --> PROBE
@@ -41,11 +41,12 @@ flowchart LR
 |---|---|---|
 | `internal/events` | The event shape, validation, text cleaning, `Recorder` (the one path every producer uses), JSON Lines output. | 1 ✅ |
 | `internal/config` | Env settings. Refuses non-loopback listen addresses unless opted in. | 1 ✅ |
-| `cmd/api` + `internal/api` | Central server: health (Phase 1), ingest, agents, queries, reports. | 1, 4, 6 |
+| `cmd/api` + `internal/api` | Central server: health (✅), agent registration, event ingest and queries with 3 token types (✅), reports (Phase 6). | 1, 4 ✅, 6 |
 | `internal/honeypot` | Low-interaction fake SSH and HTTP services. Record, never execute. | 2 ✅ |
 | `internal/detection` | Baseline of SHA-256 hashes for `lab-data/watched`; diff on each scan. Opens files only through `os.Root`. | 3 ✅ |
-| `cmd/honeypot-agent` | Runs honeypot + file monitor (✅, writes `lab-data/events.jsonl`), then sends events with retries (Phase 4). | 2, 3, 4 |
-| `internal/storage` | PostgreSQL access. Insert with `ON CONFLICT (id) DO NOTHING`. | 4 |
+| `cmd/honeypot-agent` | Runs honeypot + file monitor, writes `lab-data/events.jsonl`, and ships it when `API_URL` is set. | 2, 3, 4 ✅ |
+| `internal/shipper` | Reads `events.jsonl` from the last confirmed offset, registers once, sends batches of 100, retries with a growing wait. | 4 ✅ |
+| `internal/store` | PostgreSQL access and embedded migrations. Insert with `ON CONFLICT (agent_id, id) DO NOTHING`. | 4 ✅ |
 | `internal/intelligence` | Load CISA KEV and NVD-style CVE JSON, match against an inventory file. | 5 |
 | `internal/probe` + `cmd/security-probe` | Banner/version checks against allowlisted local targets only. | 5 |
 | `internal/analyzer` | Rule-based correlation, then an `LLM` interface for explanation. Mock by default. | 6 |
@@ -63,9 +64,9 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 
 1. The fake SSH listener sees `root` / `123456` from `172.28.0.5`.
 2. The agent builds an `Event` with a fresh UUID, calls `Normalize()` and `Validate()`.
-3. The agent writes it to its spool file, then sends a batch to `POST /v1/events`.
-4. The API checks the agent token, runs `Normalize()` and `Validate()` again, and inserts it.
-5. A retry of the same batch inserts nothing new, because the UUID already exists.
+3. The agent appends it to `events.jsonl`. Within 2 seconds the shipper sends it in a batch to `POST /v1/events`.
+4. The API finds the agent by the token's hash, runs `Normalize()` and `Validate()` again, checks `agent_id` matches the token, and inserts it.
+5. The shipper moves its offset only after the 200 answer. A retry of the same batch inserts nothing new, because `(agent_id, id)` already exists.
 6. The analyzer later reads recent events and returns a report with evidence event IDs.
 
 ## Trade-offs
@@ -73,10 +74,12 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 | Decision | Chosen | Not chosen, and why |
 |---|---|---|
 | Transport | REST + JSON over HTTP | gRPC: faster, but harder to inspect with `curl` while learning. |
-| Queue | Agent-side spool file + retries | Redis: not needed at lab volume; adds a service to secure. Revisit if the API must ingest faster than it can write. |
+| Queue | The agent's own `events.jsonl` plus a saved byte offset (like a log shipper) | A second spool file: duplicates data already on disk. Redis: not needed at lab volume; adds a service to secure. |
 | Duplicates | Agent-chosen UUID + unique key | Server-side content hashing: two real identical events would merge. |
 | Delivery | At-least-once | Exactly-once: needs distributed transactions. Idempotent insert gives the same result. |
-| Agent auth | Per-agent random token, stored as SHA-256 hash | mTLS: stronger, but certificate setup hides the lesson. Documented as the production step. |
+| Agent auth | Per-agent random token (256 bits), stored as SHA-256 hash; a separate enroll token only creates new agents | mTLS: stronger, but certificate setup hides the lesson. bcrypt: made for short human passwords, adds cost and no safety for a 256-bit random token. |
+| Bad event in a batch | Reject that event, store the rest, report it back | Reject the whole batch: one broken line would block the agent's queue forever. |
+| Migrations | Embedded `.sql` files, applied in order inside one transaction with an advisory lock | A migration tool: one more dependency for 1 file. |
 | File monitoring | Periodic hash scan of one directory | fsnotify: faster, but misses changes while the agent is down and differs per OS. A scan always compares against the baseline. |
 | Honeypot type | Low-interaction (fake banners and prompts) | High-interaction (real OS): realistic, but a compromise is real. Unsafe for a laptop lab. |
 | Vuln data | Local JSON files, optional KEV download | Live NVD API on each run: rate-limited, and results change under the learner. |

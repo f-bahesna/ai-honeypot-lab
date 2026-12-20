@@ -4,7 +4,9 @@
 #
 # Networks:
 #   backend  - internal: true, no route to the internet or the host. Postgres lives only here.
-#   edge     - the API's published port, bound to 127.0.0.1 on the host.
+#   edge     - published ports (bound to 127.0.0.1 on the host) and agent -> API traffic.
+#
+# The honeypot agent is on edge only: it reaches the API, never the database.
 name: ai-honeypot-lab
 
 x-hardening: &hardening
@@ -44,6 +46,9 @@ services:
       # the host side is still loopback-only (see ports below).
       API_ADDR: 0.0.0.0:8080
       API_ALLOW_PUBLIC_BIND: "true"
+      DATABASE_URL: postgres://${POSTGRES_USER:-lab}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-honeypot_lab}?sslmode=disable
+      API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:?run make .env}
+      AGENT_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:?run make .env}
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     networks: [backend, edge]
@@ -66,13 +71,18 @@ services:
       HONEYPOT_SSH_ADDR: 0.0.0.0:2222
       HONEYPOT_HTTP_ADDR: 0.0.0.0:8081
       HONEYPOT_ALLOW_PUBLIC_BIND: "true" # container-internal; host side is 127.0.0.1 below
-      LAB_DATA_DIR: /data # events.jsonl, baseline.json, watched/
-    tmpfs:
-      - /data:uid=65532,gid=65532,mode=0700
+      LAB_DATA_DIR: /data # events.jsonl, baseline.json, agent-token, shipped.offset, watched/
+      API_URL: http://api:8080
+      AGENT_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:?run make .env} # never the admin token
+    volumes:
+      - agentdata:/data # survives restarts: keeps the baseline and the agent's own token
+    depends_on:
+      api:
+        condition: service_healthy
     ports:
       - "127.0.0.1:2222:2222"
       - "127.0.0.1:8081:8081"
-    networks: [edge] # no database access: it does not need it
+    networks: [edge] # API yes, database no
 
 networks:
   backend:
@@ -81,3 +91,4 @@ networks:
 
 volumes:
   pgdata: {}
+  agentdata: {}

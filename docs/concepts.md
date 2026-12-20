@@ -26,6 +26,10 @@ Short theory per module. Each bullet is one idea.
 - Central collection lets you correlate: one IP touching the honeypot and then a file change is a story.
 - At-least-once delivery plus an idempotency key (the event UUID) gives "each event stored once".
 - Validate on both sides. The agent validates to catch bugs; the server validates because clients lie.
+- Log shipping: the agent keeps a durable local file and remembers how far the server has confirmed (an offset). Filebeat and Fluent Bit work the same way.
+- Retry with backoff: after each failure wait longer (2 s, 4 s, 8 s ... up to 60 s), so a recovering server is not flooded.
+- Partial acceptance: reject only the bad events in a batch, so one broken line cannot block everything behind it.
+- Least privilege for keys: the machine most likely to be broken into (the honeypot) holds the key that can do the least.
 
 ## 4. Vulnerability intelligence and probes
 

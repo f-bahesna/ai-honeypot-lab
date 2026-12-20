@@ -1,5 +1,5 @@
-// Command api is the central server: it will receive events from agents,
-// store them, and serve reports. Phase 1: health endpoint only.
+// Command api is the central server: agents register here and send their
+// events, which are stored in PostgreSQL and can be queried by the admin.
 //
 // Usage:
 //
@@ -21,6 +21,7 @@ import (
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/api"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/config"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 )
 
 func main() {
@@ -41,12 +42,21 @@ func start(ctx context.Context, args []string, getenv func(string) string, log *
 	if len(args) > 0 && args[0] == "healthcheck" {
 		return healthcheck(cfg.Addr)
 	}
+	openCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	db, err := store.Open(openCtx, cfg.DatabaseURL)
+	cancel()
+	if err != nil {
+		log.Error("database", "err", err)
+		return 1
+	}
+	defer db.Close()
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		log.Error("listen", "err", err)
 		return 1
 	}
-	if err := run(ctx, ln, log); err != nil {
+	h := api.NewHandler(api.Config{Store: db, AdminToken: cfg.AdminToken, EnrollToken: cfg.EnrollToken, Now: time.Now, Log: log})
+	if err := run(ctx, ln, h, log); err != nil {
 		log.Error("server stopped", "err", err)
 		return 1
 	}
@@ -55,9 +65,9 @@ func start(ctx context.Context, args []string, getenv func(string) string, log *
 
 // run serves on ln until ctx is cancelled, then shuts down gracefully.
 // The listener is passed in so tests can use a random free port.
-func run(ctx context.Context, ln net.Listener, log *slog.Logger) error {
+func run(ctx context.Context, ln net.Listener, h http.Handler, log *slog.Logger) error {
 	srv := &http.Server{
-		Handler:           api.NewHandler(time.Now),
+		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second, // slowloris protection
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      15 * time.Second,

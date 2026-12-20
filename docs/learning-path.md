@@ -8,10 +8,10 @@ Each module below lists architecture, code, one exercise, the expected result an
 | 0. Foundation: event contract and safe defaults | 1 | Done |
 | 1. Honeypot fundamentals | 2 | Done |
 | 2. State change detection | 3 | Done |
-| 3. Security event pipeline | 4 | Planned |
+| 3. Security event pipeline | 4 | Done |
 | 4. External security probe | 5 | Planned |
 | 5. AI security analyzer | 6 | Planned |
-| 6. Centralized agent management | 4 + 7 | Planned |
+| 6. Centralized agent management | 4 + 7 | Part done: register, tokens, agent list |
 
 ## Module 0: Foundation
 
@@ -127,6 +127,84 @@ file.deleted   medium  -                                         file deleted: n
 
 **Key takeaway:** detection is only as good as the baseline you trust and the interval you scan at; a change undone between two scans is invisible.
 
-## Modules 3 to 6
+## Module 3: Security event pipeline
+
+**Theory:** [concepts.md#3-event-pipeline](concepts.md#3-event-pipeline).
+
+**Architecture:**
+
+```mermaid
+sequenceDiagram
+  participant A as honeypot-agent
+  participant F as events.jsonl + shipped.offset
+  participant API as api
+  participant DB as PostgreSQL
+  A->>F: append event (always, even offline)
+  A->>API: POST /v1/agents/register (enroll token, once)
+  API->>DB: store SHA-256 of the new agent token
+  API-->>A: 201 {token} -> saved to lab-data/agent-token (0600)
+  loop every 2 s
+    A->>F: read lines after the saved offset (max 100)
+    A->>API: POST /v1/events (agent token)
+    API->>API: Normalize + Validate again, agent_id must match the token
+    API->>DB: INSERT ... ON CONFLICT (agent_id, id) DO NOTHING
+    API-->>A: 200 {accepted, duplicates, rejected}
+    A->>F: move the offset forward
+  end
+```
+
+**Implementation:**
+- Shipper (reads the file from the saved offset, retries with a growing wait): `internal/shipper/shipper.go`
+- API endpoints, token checks, per-event validation: `internal/api/api.go`
+- Database tables and idempotent insert: `internal/store/migrations/001_agents_events.sql`, `internal/store/store.go`
+- Private local Postgres: `scripts/db.sh`
+
+**Practice:**
+
+```bash
+make run-api               # terminal 1, also starts the lab database
+make run-honeypot-online   # terminal 2
+make simulate              # terminal 3
+make api-events
+make agents
+```
+
+Then break it on purpose: stop `make run-api` with `Ctrl+C`, run `make simulate` again, start `make run-api` again, wait up to 1 minute, and run `make api-events`.
+
+**Expected result:**
+- Terminal 2 logs `"msg":"agent registered"` once, then `"msg":"events shipped","accepted":8`.
+- `make api-events` shows the same 8 rows as `make events`, plus an `agent_id` column.
+- While the API is down, terminal 2 logs `ship failed; will retry` with a growing wait (2s, 4s, 8s ... up to 60s).
+- After the restart, the waiting events arrive and `make agents` shows the higher count. Nothing is lost.
+
+**Exercise:** delete `lab-data/shipped.offset` while both programs run. The agent resends every line from the start. Check `make agents`: the event count does not change, and terminal 2 logs `"duplicates":` with the number of resent events. That is idempotency: sending twice stores once.
+
+**Key takeaway:** the network will fail, so design for "send again" instead of "send once": a durable local record, an offset that moves only after the server confirms, and an ID that makes a repeat harmless.
+
+## Module 6 (part 1): Agent identity
+
+Phase 4 delivers registration and keys.
+Health monitoring and the agent dashboard come in Phase 7.
+
+**Three keys, three levels of power:**
+
+| Key | Who holds it | Can do | Cannot do |
+|---|---|---|---|
+| Enroll token (`AGENT_ENROLL_TOKEN`) | every agent, until it registers | register a **new** agent id | read events, take over an existing id |
+| Agent token (`lab-data/agent-token`) | one agent | send events as that agent only | send as another agent, read anything |
+| Admin token (`API_ADMIN_TOKEN`) | you | read events, list agents, rotate a token | (everything in this lab) |
+
+**Practice:**
+
+```bash
+make agents          # honeypot-01, its event count, last seen time
+make agent-rotate    # new token for honeypot-01; the old one stops working at once
+```
+
+**Expected result:** the agent logs one `ship failed` with `was it rotated?`, then reads the new token file and ships again without a restart.
+
+**Key takeaway:** give each part of the system only the key it needs; the honeypot is the part most likely to be broken into, so it holds the weakest key.
+
+## Modules 4, 5 and the rest of 6
 
 Filled in as each phase lands, in the same format.
