@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 export
 
 .DEFAULT_GOAL := help
-.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -78,6 +78,10 @@ probe-online: .env ## Same as probe, and send the findings to the API (start mak
 
 intel-update: ## Download the current CISA KEV list to lab-data/kev.json (public file, cisa.gov only)
 	@./scripts/update-kev.sh
+
+report: ## Incidents found by rules and explained by the AI helper (admin token; SINCE=6h to narrow)
+	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/report?since=$${SINCE:-24h}" \
+	  | jq -r '"\(.incidents | length) incident(s) from \(.events_analyzed) events, explained by \(.provider)\n", (.incidents[] | "[\(.severity | ascii_upcase)] \(.title)\n  What: \(.ai.summary)\n  Why:  \(.ai.why_it_matters)\n  Do:\n\(.recommended_actions | map("    - " + .) | join("\n"))\n  AI status: \(.ai.status)\(if .ai.note then " (" + .ai.note + ")" else "" end), evidence: \(.evidence_event_ids | length) event(s)\n"), .notice'
 
 agent-rotate: ## Give agent AGENT (default honeypot-01) a new token; the old one stops working
 	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \

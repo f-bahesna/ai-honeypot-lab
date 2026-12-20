@@ -28,7 +28,7 @@ func TestLoadAPI_DefaultsToLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Addr != "127.0.0.1:8080" || cfg.AllowPublicBind || cfg.DatabaseURL == "" {
+	if cfg.Addr != "127.0.0.1:8080" || cfg.AllowPublicBind || cfg.DatabaseURL == "" || cfg.LLMProvider != "mock" || cfg.LLMModel != "" {
 		t.Fatalf("unexpected default %+v", cfg)
 	}
 }
@@ -41,6 +41,7 @@ func TestLoadAPI_TokensAndDatabase(t *testing.T) {
 		"short enroll token":  {"AGENT_ENROLL_TOKEN": "short"},
 		"placeholder token":   {"API_ADMIN_TOKEN": "replace-with-random-admin-token"},
 		"same token for both": {"AGENT_ENROLL_TOKEN": "admin-0123456789abcdef0123"},
+		"unknown llm":         {"LLM_PROVIDER": "openai"},
 	}
 	for name, m := range cases {
 		if _, err := LoadAPI(apiEnv(m)); err == nil {
@@ -206,5 +207,12 @@ func TestLoadMock(t *testing.T) {
 	}
 	if _, err := LoadMock(env(map[string]string{"MOCK_SSH_ADDR": "0.0.0.0:9022", "MOCK_ALLOW_PUBLIC_BIND": "true"})); err != nil {
 		t.Errorf("opt-in: %v", err)
+	}
+}
+
+func TestLoadAPI_Anthropic(t *testing.T) {
+	cfg, err := LoadAPI(apiEnv(map[string]string{"LLM_PROVIDER": "anthropic", "LLM_MODEL": "claude-sonnet-5-5"}))
+	if err != nil || cfg.LLMProvider != "anthropic" || cfg.LLMModel != "claude-sonnet-5-5" {
+		t.Fatalf("cfg %+v err %v", cfg, err)
 	}
 }

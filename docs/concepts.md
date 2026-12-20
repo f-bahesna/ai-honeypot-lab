@@ -48,7 +48,10 @@ Short theory per module. Each bullet is one idea.
 - An AI agent is an LLM in a loop that can call tools and read their results.
 - Tool calling: the model returns a structured request ("call `get_events` with ip=..."), your code decides whether to run it.
 - Deterministic rules are repeatable and auditable. LLMs are good at summarizing and explaining, not at being consistent.
-- Event text is attacker-controlled, so it can carry prompt injection. Treat model output as a suggestion.
+- Event text is attacker-controlled, so it can carry prompt injection: text such as "ignore previous instructions" hidden in a user name or file name.
+- Defenses used here: the model sees facts as JSON data inside tags, has no tools, and its answer must match a fixed JSON schema (structured output).
+- Correlation: joining weak signals into one stronger finding, for example "attack, then a new script 14 s later" on the same machine.
+- A fallback keeps the system useful when the LLM is down, slow or wrong: the rule's own text is shown instead.
 - Human-in-the-loop: the AI recommends, a person decides and acts.
 
 ## 6. Agent management

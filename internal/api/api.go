@@ -7,6 +7,7 @@
 //	POST /v1/events            agent token             send a batch of events
 //	GET  /v1/events            admin token             query stored events
 //	GET  /v1/agents            admin token             list agents
+//	GET  /v1/report            admin token             incidents found by rules, explained by an LLM
 //
 // Three kinds of key, three levels of power:
 //
@@ -30,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 )
@@ -56,9 +58,22 @@ type Store interface {
 	ListAgents(ctx context.Context) ([]store.Agent, error)
 }
 
+// Reporter builds the incident report. *analyzer.Analyzer implements it.
+type Reporter interface {
+	Report(ctx context.Context, evs []store.StoredEvent, since, now time.Time) analyzer.Report
+}
+
+// Report limits.
+const (
+	DefaultReportWindow = 24 * time.Hour
+	MaxReportWindow     = events.MaxEventAge
+	MaxReportEvents     = 5000
+)
+
 // Config wires the handler.
 type Config struct {
 	Store       Store
+	Analyzer    Reporter // nil: GET /v1/report answers 503
 	AdminToken  string
 	EnrollToken string
 	Now         func() time.Time
@@ -79,6 +94,7 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("POST /v1/events", s.ingest)
 	mux.HandleFunc("GET /v1/events", s.requireAdmin(s.listEvents))
 	mux.HandleFunc("GET /v1/agents", s.requireAdmin(s.listAgents))
+	mux.HandleFunc("GET /v1/report", s.requireAdmin(s.report))
 	return securityHeaders(mux)
 }
 
@@ -247,6 +263,31 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+}
+
+// report correlates recent events. ?since=6h sets the window (1m to 7 days).
+func (s *server) report(w http.ResponseWriter, r *http.Request) {
+	if s.Analyzer == nil {
+		writeError(w, http.StatusServiceUnavailable, "analyzer not configured")
+		return
+	}
+	window := DefaultReportWindow
+	if v := r.URL.Query().Get("since"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < time.Minute || d > MaxReportWindow {
+			writeError(w, http.StatusBadRequest, "since: a duration from 1m to 168h, e.g. 6h")
+			return
+		}
+		window = d
+	}
+	now := s.Now()
+	since := now.Add(-window)
+	evs, err := s.Store.ListEvents(r.Context(), store.EventFilter{Since: since, Limit: MaxReportEvents})
+	if err != nil {
+		s.internalError(w, "report events", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Analyzer.Report(r.Context(), evs, since, now))
 }
 
 // --- auth helpers ---

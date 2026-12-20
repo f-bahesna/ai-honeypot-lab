@@ -31,7 +31,7 @@
 | Probe behaviour | One connection per target. SSH: read the banner, send nothing. HTTP: one `HEAD /` with a clear User-Agent. 3 s timeout, 256-byte banner cap. No logins, no payloads, no redirects followed. | `internal/probe/probe.go` | `probe_test.go` (request is exactly one HEAD) |
 | Mock target | Only announces old versions; serves no files and speaks no SSH, so there is nothing to exploit. Loopback only. | `internal/mocktarget`, `internal/config` | `mocktarget_test.go` (`/etc/passwd` returns no file) |
 | Intel files | Feed and KEV files are size-capped (32 MiB) and validated; a bad feed stops the probe. `make intel-update` downloads only from `https://www.cisa.gov` and refuses a file that is not the catalog. | `internal/intel`, `scripts/update-kev.sh` | `intel_test.go` |
-| AI scope | The analyzer has no tools that change state. Event text is passed as quoted data, and output must parse as the report JSON schema. | Phase 6 | Phase 6 |
+| AI scope | Rules set severity, evidence and actions; the LLM only fills 2 text fields. It gets rule facts (not raw events) as JSON inside `<incident>` tags, has no tools, and must answer in a fixed JSON schema (unknown fields rejected, text cleaned and capped at 600 chars). Any failure falls back to rule text. Mock by default, so no data leaves the machine unless `LLM_PROVIDER=anthropic`. Report is admin-only. | `internal/analyzer`, `internal/api` | `analyzer_test.go` (injection attempt, no tools in request), `api_test.go` |
 
 ## Explicitly out of scope
 
