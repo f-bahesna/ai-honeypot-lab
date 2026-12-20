@@ -156,3 +156,55 @@ func TestLoadHoneypot_BadInput(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadProbe(t *testing.T) {
+	cfg, err := LoadProbe(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.AgentID != "probe-01" || len(cfg.Targets) != 4 || cfg.AllowedHosts != nil || cfg.FeedFile != "data/cve-feed.json" ||
+		cfg.Timeout != 3*time.Second || cfg.APIURL != "" {
+		t.Fatalf("defaults %+v", cfg)
+	}
+	if cfg.Dir() != "lab-data/probe" || cfg.EventsFile() != "lab-data/probe/events.jsonl" || cfg.TokenFile() != "lab-data/probe/agent-token" ||
+		cfg.OffsetFile() != "lab-data/probe/shipped.offset" || cfg.KEVFile() != "lab-data/kev.json" {
+		t.Errorf("paths %s %s %s %s", cfg.EventsFile(), cfg.TokenFile(), cfg.OffsetFile(), cfg.KEVFile())
+	}
+	cfg, err = LoadProbe(env(map[string]string{
+		"PROBE_TARGETS": " ssh://127.0.0.1:22 ,, http://mock-target:80 ", "PROBE_ALLOWED_HOSTS": "mock-target",
+		"API_URL": "http://api:8080", "PROBE_TIMEOUT": "500ms",
+	}))
+	if err != nil || len(cfg.Targets) != 2 || cfg.AllowedHosts[0] != "mock-target" || cfg.APIURL != "http://api:8080" || cfg.Timeout != 500*time.Millisecond {
+		t.Fatalf("cfg %+v err %v", cfg, err)
+	}
+	for name, m := range map[string]map[string]string{
+		"bad agent id": {"PROBE_AGENT_ID": "Probe!"},
+		"root dir":     {"LAB_DATA_DIR": "/"},
+		"bad timeout":  {"PROBE_TIMEOUT": "forever"},
+		"long timeout": {"PROBE_TIMEOUT": "1m"},
+		"bad api url":  {"API_URL": "ftp://x"},
+	} {
+		if _, err := LoadProbe(env(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+}
+
+func TestLoadMock(t *testing.T) {
+	cfg, err := LoadMock(env(nil))
+	if err != nil || cfg.SSHAddr != "127.0.0.1:9022" || cfg.HTTPAddr != "127.0.0.1:9080" {
+		t.Fatalf("cfg %+v err %v", cfg, err)
+	}
+	for name, m := range map[string]map[string]string{
+		"public ssh": {"MOCK_SSH_ADDR": "0.0.0.0:9022"},
+		"public web": {"MOCK_HTTP_ADDR": ":9080"},
+		"bad bool":   {"MOCK_ALLOW_PUBLIC_BIND": "sure"},
+	} {
+		if _, err := LoadMock(env(m)); err == nil {
+			t.Errorf("%s: want error", name)
+		}
+	}
+	if _, err := LoadMock(env(map[string]string{"MOCK_SSH_ADDR": "0.0.0.0:9022", "MOCK_ALLOW_PUBLIC_BIND": "true"})); err != nil {
+		t.Errorf("opt-in: %v", err)
+	}
+}

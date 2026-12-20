@@ -106,8 +106,8 @@ func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 	if !events.ValidAgentID(cfg.AgentID) {
 		return Honeypot{}, fmt.Errorf("AGENT_ID %q: 3-64 chars, lowercase letters, digits, dash", cfg.AgentID)
 	}
-	if cfg.DataDir == "/" || cfg.DataDir == "." {
-		return Honeypot{}, fmt.Errorf("LAB_DATA_DIR %q: use a dedicated directory such as lab-data", cfg.DataDir)
+	if err := checkDataDir(cfg.DataDir); err != nil {
+		return Honeypot{}, err
 	}
 	interval, err := time.ParseDuration(envOr(getenv, "FIM_INTERVAL", "5s"))
 	if err != nil || interval < time.Second || interval > time.Hour {
@@ -127,15 +127,116 @@ func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 		return Honeypot{}, fmt.Errorf("SHIP_INTERVAL %q: a duration between 100ms and 1h", getenv("SHIP_INTERVAL"))
 	}
 	cfg.ShipInterval = ship
-	cfg.APIURL = strings.TrimRight(getenv("API_URL"), "/")
 	cfg.EnrollToken = getenv("AGENT_ENROLL_TOKEN")
-	if cfg.APIURL != "" {
-		u, err := url.Parse(cfg.APIURL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" {
-			return Honeypot{}, fmt.Errorf("API_URL %q: use http(s)://host:port with no user, password or query", cfg.APIURL)
+	if cfg.APIURL, err = loadAPIURL(getenv); err != nil {
+		return Honeypot{}, err
+	}
+	return cfg, nil
+}
+
+// Probe holds the security probe settings.
+type Probe struct {
+	AgentID string
+	// Targets are proto://host:port entries; the probe package validates
+	// them against the allowlist before any connection is made.
+	Targets      []string
+	AllowedHosts []string
+	FeedFile     string
+	DataDir      string
+	Timeout      time.Duration
+	APIURL       string
+	EnrollToken  string
+}
+
+// DefaultProbeTargets are the mock target and the lab's own honeypot.
+const DefaultProbeTargets = "ssh://127.0.0.1:9022,http://127.0.0.1:9080,ssh://127.0.0.1:2222,http://127.0.0.1:8081"
+
+func (p Probe) dir() string        { return filepath.Join(p.DataDir, "probe") }
+func (p Probe) EventsFile() string { return filepath.Join(p.dir(), "events.jsonl") }
+func (p Probe) TokenFile() string  { return filepath.Join(p.dir(), "agent-token") }
+func (p Probe) OffsetFile() string { return filepath.Join(p.dir(), "shipped.offset") }
+func (p Probe) KEVFile() string    { return filepath.Join(p.DataDir, "kev.json") }
+func (p Probe) Dir() string        { return p.dir() }
+
+// LoadProbe reads security probe settings.
+func LoadProbe(getenv func(string) string) (Probe, error) {
+	cfg := Probe{
+		AgentID:      envOr(getenv, "PROBE_AGENT_ID", "probe-01"),
+		Targets:      splitList(envOr(getenv, "PROBE_TARGETS", DefaultProbeTargets)),
+		AllowedHosts: splitList(getenv("PROBE_ALLOWED_HOSTS")),
+		FeedFile:     envOr(getenv, "PROBE_FEED", "data/cve-feed.json"),
+		DataDir:      filepath.Clean(envOr(getenv, "LAB_DATA_DIR", "lab-data")),
+		EnrollToken:  getenv("AGENT_ENROLL_TOKEN"),
+	}
+	if !events.ValidAgentID(cfg.AgentID) {
+		return Probe{}, fmt.Errorf("PROBE_AGENT_ID %q: 3-64 chars, lowercase letters, digits, dash", cfg.AgentID)
+	}
+	if err := checkDataDir(cfg.DataDir); err != nil {
+		return Probe{}, err
+	}
+	timeout, err := time.ParseDuration(envOr(getenv, "PROBE_TIMEOUT", "3s"))
+	if err != nil || timeout < 100*time.Millisecond || timeout > 30*time.Second {
+		return Probe{}, fmt.Errorf("PROBE_TIMEOUT %q: a duration between 100ms and 30s", getenv("PROBE_TIMEOUT"))
+	}
+	cfg.Timeout = timeout
+	if cfg.APIURL, err = loadAPIURL(getenv); err != nil {
+		return Probe{}, err
+	}
+	return cfg, nil
+}
+
+// Mock holds the mock target settings.
+type Mock struct {
+	SSHAddr, HTTPAddr string
+	AllowPublicBind   bool
+}
+
+// LoadMock reads mock target settings.
+func LoadMock(getenv func(string) string) (Mock, error) {
+	cfg := Mock{
+		SSHAddr:  envOr(getenv, "MOCK_SSH_ADDR", "127.0.0.1:9022"),
+		HTTPAddr: envOr(getenv, "MOCK_HTTP_ADDR", "127.0.0.1:9080"),
+	}
+	var err error
+	if cfg.AllowPublicBind, err = envBool(getenv, "MOCK_ALLOW_PUBLIC_BIND"); err != nil {
+		return Mock{}, err
+	}
+	for _, addr := range []string{cfg.SSHAddr, cfg.HTTPAddr} {
+		if err := CheckBind(addr, cfg.AllowPublicBind); err != nil {
+			return Mock{}, err
 		}
 	}
 	return cfg, nil
+}
+
+func checkDataDir(dir string) error {
+	if dir == "/" || dir == "." {
+		return fmt.Errorf("LAB_DATA_DIR %q: use a dedicated directory such as lab-data", dir)
+	}
+	return nil
+}
+
+// loadAPIURL reads API_URL. Empty means offline.
+func loadAPIURL(getenv func(string) string) (string, error) {
+	raw := strings.TrimRight(getenv("API_URL"), "/")
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" {
+		return "", fmt.Errorf("API_URL %q: use http(s)://host:port with no user, password or query", raw)
+	}
+	return raw, nil
+}
+
+func splitList(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // CheckBind returns an error when addr would listen beyond loopback and

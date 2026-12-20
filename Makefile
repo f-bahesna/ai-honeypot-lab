@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 export
 
 .DEFAULT_GOAL := help
-.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -66,6 +66,18 @@ api-events: ## Show events stored in the central database (via the API, admin to
 agents: ## List registered agents (via the API, admin token)
 	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/agents" \
 	  | jq -r '.agents[] | [.id, .kind, .event_count, (.last_seen_at // "never")] | @tsv'
+
+run-mock-target: ## Run a fake "old server" for the probe (OpenSSH 9.1 :9022, Apache 2.4.49 :9080)
+	go run ./cmd/mock-target
+
+probe: ## Check the mock target and the honeypot for known CVEs, show a table
+	@set -o pipefail; go run ./cmd/security-probe | jq -r '[.severity, (.attributes.cve // "-"), (.attributes.cvss // "-"), (.attributes.kev // "-"), (.attributes.confidence // "-"), .summary] | @tsv'
+
+probe-online: .env ## Same as probe, and send the findings to the API (start make run-api first)
+	@set -o pipefail; API_URL=http://127.0.0.1:$${API_HOST_PORT:-8080} go run ./cmd/security-probe | jq -r '[.severity, (.attributes.cve // "-"), (.attributes.cvss // "-"), (.attributes.kev // "-"), (.attributes.confidence // "-"), .summary] | @tsv'
+
+intel-update: ## Download the current CISA KEV list to lab-data/kev.json (public file, cisa.gov only)
+	@./scripts/update-kev.sh
 
 agent-rotate: ## Give agent AGENT (default honeypot-01) a new token; the old one stops working
 	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \

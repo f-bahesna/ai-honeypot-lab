@@ -27,7 +27,10 @@
 | No spoofing between agents | Each event's `agent_id` must equal the agent the token belongs to, and event IDs are unique per agent, so one agent cannot claim or block another agent's events. | `internal/api`, `internal/store` | `api_test.go` (spoofed agent_id rejected) |
 | Server validates again | The API re-runs `Normalize()` and `Validate()` on every event, because a stolen agent token lets an attacker send anything. | `internal/api` | `api_test.go` (escape codes removed) |
 | No secret leaks in errors | Database errors return `internal error` to the client and are logged on the server only. A bad `DATABASE_URL` is reported without echoing it, since it contains the password. | `internal/api`, `internal/store` | `api_test.go`, `store_test.go` |
-| Probe scope | Target allowlist (loopback and the compose mock target). No exploit payloads, no credential guessing. | Phase 5 | Phase 5 |
+| Probe scope | Targets are an explicit list of `ssh://` or `http://` host:port, at most 16, no ranges. IPs must be loopback (cloud metadata `169.254.169.254` and LAN IPs are refused). Host names must be in `PROBE_ALLOWED_HOSTS` and resolve only to loopback or private IPs; the checked IP is the one dialled, so DNS cannot swap it. One refused entry stops the whole run before any connection. | `internal/probe/target.go`, `cmd/security-probe` | `probe_test.go`, `main_test.go` (refused list makes zero connections) |
+| Probe behaviour | One connection per target. SSH: read the banner, send nothing. HTTP: one `HEAD /` with a clear User-Agent. 3 s timeout, 256-byte banner cap. No logins, no payloads, no redirects followed. | `internal/probe/probe.go` | `probe_test.go` (request is exactly one HEAD) |
+| Mock target | Only announces old versions; serves no files and speaks no SSH, so there is nothing to exploit. Loopback only. | `internal/mocktarget`, `internal/config` | `mocktarget_test.go` (`/etc/passwd` returns no file) |
+| Intel files | Feed and KEV files are size-capped (32 MiB) and validated; a bad feed stops the probe. `make intel-update` downloads only from `https://www.cisa.gov` and refuses a file that is not the catalog. | `internal/intel`, `scripts/update-kev.sh` | `intel_test.go` |
 | AI scope | The analyzer has no tools that change state. Event text is passed as quoted data, and output must parse as the report JSON schema. | Phase 6 | Phase 6 |
 
 ## Explicitly out of scope
@@ -38,4 +41,5 @@
 - TLS between agent and API. The lab uses plain HTTP on loopback; production needs TLS or mTLS.
 - Rate limiting and brute-force lockout on the API. Tokens are 256-bit random values, so guessing is not practical, but a production API still needs limits.
 - Rotating or truncating `events.jsonl`. If the file shrinks, the shipper resends it from the start (harmless, but slow for large files).
+- Proving a vulnerability. A banner match is a guess: distributions backport fixes without changing the version, and banners can lie. Findings carry a `confidence` field for this reason.
 - Guaranteeing detection. Rules and AI both miss things and both raise false alarms.
