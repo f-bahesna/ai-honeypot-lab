@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 )
@@ -408,5 +409,54 @@ func TestBearerParsing(t *testing.T) {
 		if got := bearer(r); got != want {
 			t.Errorf("%q: got %q want %q", in, got, want)
 		}
+	}
+}
+
+func TestReport(t *testing.T) {
+	fs := newFake()
+	h := NewHandler(Config{
+		Store: fs, Analyzer: &analyzer.Analyzer{LLM: analyzer.Mock{}}, AdminToken: adminTok, EnrollToken: enrollTok,
+		Now: func() time.Time { return fixed }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	tok := register(t, h, "hp-01")
+	var evs []events.Event
+	for i := 0; i < 3; i++ {
+		e := ev("hp-01")
+		e.Attributes = map[string]string{"remote_ip": "192.0.2.9", "service": "http"}
+		evs = append(evs, e)
+	}
+	do(t, h, "POST", "/v1/events", tok, batch(evs...), nil)
+
+	var rep analyzer.Report
+	if code := do(t, h, "GET", "/v1/report?since=6h", adminTok, "", &rep); code != 200 {
+		t.Fatalf("status %d", code)
+	}
+	if rep.EventsAnalyzed != 3 || len(rep.Incidents) != 1 || rep.Incidents[0].AI.Provider != "mock" || !rep.Since.Equal(fixed.Add(-6*time.Hour)) {
+		t.Fatalf("report %+v", rep)
+	}
+	if fs.lastF.Limit != MaxReportEvents || !fs.lastF.Since.Equal(fixed.Add(-6*time.Hour)) {
+		t.Errorf("filter %+v", fs.lastF)
+	}
+	do(t, h, "GET", "/v1/report", adminTok, "", &rep)
+	if !rep.Since.Equal(fixed.Add(-DefaultReportWindow)) {
+		t.Errorf("default window: %v", rep.Since)
+	}
+
+	for _, q := range []string{"since=soon", "since=30s", "since=200h"} {
+		if code := do(t, h, "GET", "/v1/report?"+q, adminTok, "", nil); code != 400 {
+			t.Errorf("%s: %d", q, code)
+		}
+	}
+	for _, k := range []string{"", tok, enrollTok} {
+		if code := do(t, h, "GET", "/v1/report", k, "", nil); code != 401 {
+			t.Errorf("token %q: %d, want 401", k, code)
+		}
+	}
+	fs.failWith = errors.New("db down")
+	if code := do(t, h, "GET", "/v1/report", adminTok, "", nil); code != 500 {
+		t.Errorf("store error: %d", code)
+	}
+	if code := do(t, newTestHandler(newFake()), "GET", "/v1/report", adminTok, "", nil); code != 503 {
+		t.Errorf("no analyzer: %d", code)
 	}
 }

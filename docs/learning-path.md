@@ -10,7 +10,7 @@ Each module below lists architecture, code, one exercise, the expected result an
 | 2. State change detection | 3 | Done |
 | 3. Security event pipeline | 4 | Done |
 | 4. External security probe | 5 | Done |
-| 5. AI security analyzer | 6 | Planned |
+| 5. AI security analyzer | 6 | Done |
 | 6. Centralized agent management | 4 + 7 | Part done: register, tokens, agent list |
 
 ## Module 0: Foundation
@@ -266,6 +266,78 @@ info      -               -    -      -       probe: Apache httpd 2.4.41 on http
 
 **Key takeaway:** a version number is a clue, not proof; rank findings by "exploited in the wild" and by how sure you are, not by CVSS alone.
 
-## Module 5 and the rest of 6
+## Module 5: AI security analyzer
 
-Filled in as each phase lands, in the same format.
+**Theory:** [concepts.md#5-ai-security-analysis](concepts.md#5-ai-security-analysis).
+
+**Architecture:** rules decide, the AI explains.
+
+```mermaid
+flowchart LR
+  DB[("events<br/>last 24 h, max 5000")] --> R["Rules<br/>attacker, file tamper,<br/>vulnerable service,<br/>attack then change"]
+  R --> INC["Incidents<br/>severity, evidence IDs, actions<br/>(fixed, from rules)"]
+  INC -- "facts only, as JSON data" --> LLM{"LLM_PROVIDER<br/>mock (default) or anthropic"}
+  LLM -- "JSON: summary, why_it_matters" --> V{"Valid?"}
+  V -- "yes" --> REP["GET /v1/report"]
+  V -- "no / error" --> FB["Rule text, status fallback"] --> REP
+  INC --> REP
+```
+
+**Implementation:**
+- The 4 rules and their thresholds: `internal/analyzer/rules.go`
+- `LLM` interface, mock text, fallback, report: `internal/analyzer/explain.go`
+- Claude provider (structured output, no tools): `internal/analyzer/anthropic.go`
+- `GET /v1/report?since=6h` (admin token): `internal/api/api.go`
+
+| Rule | Fires when | Severity |
+|---|---|---|
+| `honeypot_attacker` | One address hits the honeypot 3+ times, or once with a high indicator | Highest event; at least `high` if it went through 2+ stages (recon, credential, exploit) |
+| `file_tamper` | High-risk file changes on one agent | Highest event |
+| `vulnerable_service` | A probe finding that is `critical` or in KEV | Highest finding |
+| `attack_then_change` | An attacker incident and a file tamper on the same agent, the change at most 30 min after the first hit | Always `critical` |
+
+**Practice:**
+
+```bash
+make run-api               # terminal 1
+make baseline && make run-honeypot-online   # terminal 2
+make run-mock-target       # terminal 3
+make simulate && make simulate-files && make probe-online   # terminal 4
+make report
+```
+
+**Expected result:** 4 incidents from 23 events, most severe first.
+
+```text
+[CRITICAL] Attack from 127.0.0.1 followed by file changes on honeypot-01 within 14s
+[CRITICAL] http://127.0.0.1:9080 runs Apache httpd 2.4.49 with 2 serious known weakness(es)
+[HIGH] 2 high-risk file change(s) on honeypot-01
+[HIGH] Address 127.0.0.1 hit the honeypot 10 times (recon, credential, exploit)
+```
+
+- Each incident has `What`, `Why`, a `Do` list, and the number of evidence events.
+- `AI status: ok` means the explanation came from the provider; `fallback` means it failed and the rule's own text is shown.
+- The seconds differ per run; the 4 titles do not.
+
+**Use Claude instead of the mock (optional, billed per use):**
+
+```bash
+ant auth login             # once; or set ANTHROPIC_API_KEY
+LLM_PROVIDER=anthropic make run-api
+make report                # header says "explained by anthropic:claude-opus-5-5"
+```
+
+The model gets only the incident's facts, wrapped in `<incident>` tags as JSON.
+The API is asked for JSON with exactly 2 text fields, and the code rejects anything else.
+The model has no tools, so it cannot do anything, only write text.
+
+**Exercise:** the defense against prompt injection.
+In `internal/analyzer/analyzer_test.go`, `TestReport_WithAnthropicFallsBackOnInjectionAttempt` sends a model answer that adds `"severity":"info"`.
+Run `go test ./internal/analyzer -run Injection -v`: the incident stays `critical`, and its AI status is `fallback`.
+Now change `MinAttackerEvents` in `rules.go` from 3 to 20 and run `make report` again: the `honeypot_attacker` incident disappears, which shows the rules, not the AI, decide what is an incident.
+
+**Key takeaway:** let fixed rules decide what is dangerous and let the AI only explain it, so an attacker who writes "ignore your instructions" into a log line changes nothing.
+
+## The rest of Module 6
+
+Filled in as Phase 7 lands, in the same format.

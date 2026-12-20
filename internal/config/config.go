@@ -32,6 +32,10 @@ type API struct {
 	DatabaseURL     string
 	AdminToken      string
 	EnrollToken     string
+	// LLMProvider explains incidents in reports: mock (default, offline)
+	// or anthropic (Claude; credentials from ANTHROPIC_API_KEY or `ant auth login`).
+	LLMProvider string
+	LLMModel    string
 }
 
 // LoadAPI reads API settings. getenv is injected so tests need no real env.
@@ -43,10 +47,15 @@ func LoadAPI(getenv func(string) string) (API, error) {
 		DatabaseURL: getenv("DATABASE_URL"),
 		AdminToken:  getenv("API_ADMIN_TOKEN"),
 		EnrollToken: getenv("AGENT_ENROLL_TOKEN"),
+		LLMProvider: envOr(getenv, "LLM_PROVIDER", "mock"),
+		LLMModel:    getenv("LLM_MODEL"),
 	}
 	var err error
 	if cfg.AllowPublicBind, err = envBool(getenv, "API_ALLOW_PUBLIC_BIND"); err != nil {
 		return API{}, err
+	}
+	if cfg.LLMProvider != "mock" && cfg.LLMProvider != "anthropic" {
+		return API{}, fmt.Errorf("LLM_PROVIDER %q: mock or anthropic", cfg.LLMProvider)
 	}
 	if err := CheckBind(cfg.Addr, cfg.AllowPublicBind); err != nil {
 		return API{}, err

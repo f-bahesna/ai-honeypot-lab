@@ -117,7 +117,7 @@ func TestStart_DatabaseAndPortFailures(t *testing.T) {
 
 	for name, over := range map[string]map[string]string{
 		"database unreachable": {"API_ADDR": "127.0.0.1:0", "DATABASE_URL": "postgres://lab:x@127.0.0.1:1/db?connect_timeout=1"},
-		"port already in use":  {"API_ADDR": busy.Addr().String()},
+		"port already in use":  {"API_ADDR": busy.Addr().String(), "LLM_PROVIDER": "anthropic"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := start(context.Background(), nil, apiEnv(dbURL, over), quiet); got != 1 {
@@ -179,6 +179,14 @@ func TestStart_ServesWithDatabase(t *testing.T) {
 	var list struct{ Events []events.Event }
 	if code := call("GET", "/v1/events", vals["API_ADMIN_TOKEN"], "", &list); code != 200 || len(list.Events) != 1 || list.Events[0].ID != e.ID {
 		t.Fatalf("list %d %+v", code, list)
+	}
+
+	var rep struct {
+		Provider  string
+		Incidents []any
+	}
+	if code := call("GET", "/v1/report", vals["API_ADMIN_TOKEN"], "", &rep); code != 200 || rep.Provider != "mock" {
+		t.Fatalf("report %d %+v", code, rep)
 	}
 
 	cancel()

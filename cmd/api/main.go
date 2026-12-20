@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/api"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/config"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
@@ -50,12 +51,20 @@ func start(ctx context.Context, args []string, getenv func(string) string, log *
 		return 1
 	}
 	defer db.Close()
+	var llm analyzer.LLM = analyzer.Mock{}
+	if cfg.LLMProvider == "anthropic" {
+		llm = analyzer.NewAnthropic(cfg.LLMModel)
+	}
+	log.Info("report explanations", "llm", llm.Name())
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		log.Error("listen", "err", err)
 		return 1
 	}
-	h := api.NewHandler(api.Config{Store: db, AdminToken: cfg.AdminToken, EnrollToken: cfg.EnrollToken, Now: time.Now, Log: log})
+	h := api.NewHandler(api.Config{
+		Store: db, Analyzer: &analyzer.Analyzer{LLM: llm},
+		AdminToken: cfg.AdminToken, EnrollToken: cfg.EnrollToken, Now: time.Now, Log: log,
+	})
 	if err := run(ctx, ln, h, log); err != nil {
 		log.Error("server stopped", "err", err)
 		return 1
@@ -70,7 +79,7 @@ func run(ctx context.Context, ln net.Listener, h http.Handler, log *slog.Logger)
 		Handler:           h,
 		ReadHeaderTimeout: 5 * time.Second, // slowloris protection
 		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
+		WriteTimeout:      90 * time.Second, // a report may wait for up to 3 rounds of LLM calls (60 s)
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}
