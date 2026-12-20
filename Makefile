@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 export
 
 .DEFAULT_GOAL := help
-.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report dashboard demo up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -63,9 +63,15 @@ api-events: ## Show events stored in the central database (via the API, admin to
 	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/events?limit=$${LIMIT:-20}" \
 	  | jq -r '.events[] | [.occurred_at[11:19], .agent_id, .type, .severity, .summary] | @tsv'
 
-agents: ## List registered agents (via the API, admin token)
+agents: ## List agents with their health: online, degraded, offline or unknown (admin token)
 	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/agents" \
-	  | jq -r '.agents[] | [.id, .kind, .event_count, (.last_seen_at // "never")] | @tsv'
+	  | jq -r '.agents[] | [.id, .kind, .status, .status_reason, "\(.event_count) events"] | @tsv' | column -t -s "$$(printf '\t')"
+
+dashboard: ## Print the dashboard address (open it in a browser while make run-api is running)
+	@echo "http://127.0.0.1:$${API_HOST_PORT:-8080}/dashboard/   (sign in with API_ADMIN_TOKEN from .env)"
+
+demo: .env db-start ## Run the whole lab in one terminal: start everything, attack, probe, report (Ctrl-C stops)
+	./scripts/demo.sh
 
 run-mock-target: ## Run a fake "old server" for the probe (OpenSSH 9.1 :9022, Apache 2.4.49 :9080)
 	go run ./cmd/mock-target

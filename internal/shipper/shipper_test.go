@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 )
 
 // fakeAPI imitates the two endpoints the shipper uses.
@@ -29,6 +31,8 @@ type fakeAPI struct {
 	registerRes string
 	registerCod int
 	rejectAll   bool
+	beats       []fleet.Heartbeat
+	beatCode    int // 0 = normal 200 answer
 }
 
 func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +51,19 @@ func (f *fakeAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(code)
 		io.WriteString(w, body)
+	case "/v1/agents/heartbeat":
+		if r.Header.Get("Authorization") != "Bearer agent-secret" {
+			w.WriteHeader(401)
+			return
+		}
+		var hb fleet.Heartbeat
+		_ = json.NewDecoder(r.Body).Decode(&hb)
+		if f.beatCode != 0 {
+			w.WriteHeader(f.beatCode)
+			return
+		}
+		f.beats = append(f.beats, hb)
+		io.WriteString(w, `{"status":"ok"}`)
 	case "/v1/events":
 		if r.Header.Get("Authorization") != "Bearer agent-secret" {
 			w.WriteHeader(401)
@@ -491,3 +508,91 @@ func waitFor(t *testing.T, cond func() bool) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+func (f *fakeAPI) lastBeat() (fleet.Heartbeat, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.beats) == 0 {
+		return fleet.Heartbeat{}, 0
+	}
+	return f.beats[len(f.beats)-1], len(f.beats)
+}
+
+func TestHeartbeat_Content(t *testing.T) {
+	s, api, _, _ := setup(t)
+	s.HeartbeatEvery, s.Version = 30*time.Second, "v1.2.3"
+	s.Health = func() map[string]string { return map[string]string{"ssh": "ok", "fim": "scan failed: x"} }
+	appendEvents(t, s.EventsFile, 3)
+	fi, _ := os.Stat(s.EventsFile)
+
+	if err := s.Heartbeat(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	hb, n := api.lastBeat()
+	if n != 1 || hb.Version != "v1.2.3" || hb.IntervalSeconds != 30 || hb.UptimeSeconds != 0 || hb.BacklogBytes != fi.Size() ||
+		hb.Components["ssh"] != "ok" || hb.Components["fim"] != "scan failed: x" || hb.Components["shipper"] != "ok" {
+		t.Fatalf("before shipping: %+v", hb)
+	}
+	if _, err := s.ShipOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	s.lastErr = errors.New("POST /v1/events: HTTP 500")
+	_ = s.Heartbeat(context.Background())
+	hb, _ = api.lastBeat()
+	if hb.BacklogBytes != 0 || hb.Components["shipper"] != "error: POST /v1/events: HTTP 500" {
+		t.Fatalf("after shipping: %+v", hb)
+	}
+	os.Remove(s.EventsFile)
+	if s.backlog() != 0 {
+		t.Error("no events file: backlog 0")
+	}
+}
+
+func TestHeartbeat_Failures(t *testing.T) {
+	s, api, srv, _ := setup(t)
+	s.HeartbeatEvery = 30 * time.Second
+
+	api.beatCode = 500
+	if err := s.Heartbeat(context.Background()); err == nil || !strings.Contains(err.Error(), "HTTP 500") {
+		t.Fatalf("500: %v", err)
+	}
+	api.beatCode = 0
+	os.WriteFile(s.TokenFile, []byte("rotated-away\n"), 0o600)
+	s.token = ""
+	if err := s.Heartbeat(context.Background()); err == nil || !strings.Contains(err.Error(), "rotated") || s.token != "" {
+		t.Fatalf("401: %v token %q", err, s.token)
+	}
+	os.Remove(s.TokenFile)
+	s.EnrollToken = ""
+	if err := s.Heartbeat(context.Background()); err == nil {
+		t.Fatal("no token and no enroll token")
+	}
+	s.EnrollToken = "enroll"
+	srv.Close()
+	os.WriteFile(s.TokenFile, []byte("agent-secret\n"), 0o600)
+	if err := s.Heartbeat(context.Background()); err == nil {
+		t.Fatal("API down")
+	}
+}
+
+func TestRun_SendsHeartbeats(t *testing.T) {
+	s, api, _, logs := setup(t)
+	s.HeartbeatEvery = 50 * time.Millisecond
+	s.Interval = time.Hour // heartbeats must not wait for the ship interval
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	waitFor(t, func() bool { _, n := api.lastBeat(); return n >= 3 })
+	hb, _ := api.lastBeat()
+	if hb.Components["shipper"] != "ok" {
+		t.Errorf("%+v", hb)
+	}
+	api.mu.Lock()
+	api.beatCode = 503
+	api.mu.Unlock()
+	waitFor(t, func() bool { return strings.Contains(logs.String(), "heartbeat failed") })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

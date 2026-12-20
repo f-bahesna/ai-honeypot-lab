@@ -33,6 +33,7 @@ type harness struct {
 	logs   *lockedBuf
 	cancel context.CancelFunc
 	done   chan error
+	m      *Monitor
 }
 
 // start takes a baseline of dir, applies beforeStart (changes made while the
@@ -50,6 +51,7 @@ func start(t *testing.T, setup, beforeStart func(dir string)) *harness {
 	}
 	rec := &events.Recorder{AgentID: "fim-test", Sink: h.mem, Log: slog.New(slog.NewTextHandler(h.logs, nil))}
 	m := &Monitor{Dir: h.dir, Baseline: base, Interval: 20 * time.Millisecond, Rec: rec}
+	h.m = m
 	var ctx context.Context
 	ctx, h.cancel = context.WithCancel(context.Background())
 	go func() { h.done <- m.Run(ctx) }()
@@ -186,12 +188,24 @@ func TestMonitor_SurvivesScanErrors(t *testing.T) {
 	if !strings.Contains(h.logs.String(), "fim scan failed") {
 		t.Fatalf("want scan error log, got %q", h.logs.String())
 	}
+	if got := h.m.Health(); !strings.HasPrefix(got, "scan failed: ") {
+		t.Fatalf("health while the folder is gone: %q", got)
+	}
 	_ = os.Rename(moved, h.dir)
 	_ = os.WriteFile(filepath.Join(h.dir, "after.txt"), []byte("x"), 0o644)
 	e := h.waitEvents(1)[0]
+	if got := h.m.Health(); got != "ok" {
+		t.Errorf("health after recovery: %q", got)
+	}
 	h.stop()
 	if e.Attributes["path"] != "after.txt" {
 		t.Fatalf("got %+v", e)
+	}
+}
+
+func TestMonitor_HealthBeforeFirstScan(t *testing.T) {
+	if got := (&Monitor{}).Health(); got != "starting" {
+		t.Fatal(got)
 	}
 }
 

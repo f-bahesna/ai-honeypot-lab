@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 )
 
@@ -33,10 +35,13 @@ type fakeStore struct {
 	events   map[string]events.Event
 	lastF    store.EventFilter
 	failWith error
+	beats    map[string]fleet.Heartbeat
+	beatAt   map[string]time.Time
 }
 
 func newFake() *fakeStore {
-	return &fakeStore{agents: map[string][]byte{}, events: map[string]events.Event{}}
+	return &fakeStore{agents: map[string][]byte{}, events: map[string]events.Event{},
+		beats: map[string]fleet.Heartbeat{}, beatAt: map[string]time.Time{}}
 }
 
 func (f *fakeStore) RegisterAgent(_ context.Context, id, _ string, h []byte, rotate bool) (bool, error) {
@@ -105,9 +110,25 @@ func (f *fakeStore) ListAgents(context.Context) ([]store.Agent, error) {
 	}
 	out := []store.Agent{}
 	for id := range f.agents {
-		out = append(out, store.Agent{ID: id, Kind: "honeypot"})
+		a := store.Agent{ID: id, Kind: "honeypot"}
+		if hb, ok := f.beats[id]; ok {
+			at := f.beatAt[id]
+			a.Heartbeat, a.LastHeartbeatAt = &hb, &at
+		}
+		out = append(out, a)
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, nil
+}
+
+func (f *fakeStore) RecordHeartbeat(_ context.Context, id string, hb fleet.Heartbeat) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failWith != nil {
+		return f.failWith
+	}
+	f.beats[id], f.beatAt[id] = hb, fixed.Add(-10*time.Second)
+	return nil
 }
 
 func newTestHandler(s Store) http.Handler {
@@ -458,5 +479,116 @@ func TestReport(t *testing.T) {
 	}
 	if code := do(t, newTestHandler(newFake()), "GET", "/v1/report", adminTok, "", nil); code != 503 {
 		t.Errorf("no analyzer: %d", code)
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	fs := newFake()
+	h := newTestHandler(fs)
+	tok := register(t, h, "hp-01")
+	register(t, h, "probe-01")
+	good := `{"version":"dev","uptime_seconds":60,"interval_seconds":30,"backlog_bytes":12,"components":{"ssh":"ok","fim":"scan failed: \u001b[31mdenied"}}`
+
+	for name, c := range map[string]struct {
+		token, body string
+		want        int
+	}{
+		"no token":       {"", good, 401},
+		"admin token":    {adminTok, good, 401},
+		"enroll token":   {enrollTok, good, 401},
+		"bad interval":   {tok, `{"interval_seconds":1}`, 400},
+		"unknown field":  {tok, `{"interval_seconds":30,"status":"online"}`, 400},
+		"bad component":  {tok, `{"interval_seconds":30,"components":{"Bad Name":"ok"}}`, 400},
+		"good heartbeat": {tok, good, 200},
+	} {
+		if code := do(t, h, "POST", "/v1/agents/heartbeat", c.token, c.body, nil); code != c.want {
+			t.Errorf("%s: %d, want %d", name, code, c.want)
+		}
+	}
+	if got := fs.beats["hp-01"].Components["fim"]; got != "scan failed: [31mdenied" {
+		t.Errorf("component text must be cleaned: %q", got)
+	}
+
+	var res struct {
+		Agents []struct {
+			ID              string
+			Status          string     `json:"status"`
+			Reason          string     `json:"status_reason"`
+			LastHeartbeatAt *time.Time `json:"last_heartbeat_at"`
+			Heartbeat       *fleet.Heartbeat
+		}
+	}
+	if code := do(t, h, "GET", "/v1/agents", adminTok, "", &res); code != 200 || len(res.Agents) != 2 {
+		t.Fatalf("%d %+v", code, res)
+	}
+	hp, probe := res.Agents[0], res.Agents[1]
+	if hp.Status != fleet.StatusDegraded || !strings.Contains(hp.Reason, "fim: scan failed") || hp.Heartbeat.BacklogBytes != 12 || hp.LastHeartbeatAt == nil {
+		t.Errorf("hp-01: %+v", hp)
+	}
+	if probe.Status != fleet.StatusUnknown || probe.Heartbeat != nil {
+		t.Errorf("probe-01: %+v", probe)
+	}
+
+	fs.failWith = errors.New("db down")
+	if code := do(t, h, "POST", "/v1/agents/heartbeat", tok, good, nil); code != 500 {
+		t.Errorf("store error on token lookup: %d", code)
+	}
+}
+
+func TestHeartbeat_StoreFailsAfterAuth(t *testing.T) {
+	fs := &failingBeatStore{fakeStore: newFake()}
+	h := newTestHandler(fs)
+	tok := register(t, h, "hp-01")
+	if code := do(t, h, "POST", "/v1/agents/heartbeat", tok, `{"interval_seconds":30}`, nil); code != 500 {
+		t.Fatalf("%d", code)
+	}
+}
+
+type failingBeatStore struct{ *fakeStore }
+
+func (failingBeatStore) RecordHeartbeat(context.Context, string, fleet.Heartbeat) error {
+	return errors.New("disk full")
+}
+
+func TestDashboard(t *testing.T) {
+	h := newTestHandler(newFake())
+	get := func(path string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		return rec
+	}
+	if rec := get("/"); rec.Code != http.StatusFound || rec.Header().Get("Location") != "/dashboard/" {
+		t.Errorf("root: %d %q", rec.Code, rec.Header().Get("Location"))
+	}
+	for path, want := range map[string]string{
+		"/dashboard/":          "text/html",
+		"/dashboard/app.js":    "text/javascript",
+		"/dashboard/style.css": "text/css",
+	} {
+		rec := get(path)
+		if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), want) {
+			t.Errorf("%s: %d %q", path, rec.Code, rec.Header().Get("Content-Type"))
+		}
+		csp := rec.Header().Get("Content-Security-Policy")
+		if !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe-inline") || !strings.Contains(csp, "frame-ancestors 'none'") {
+			t.Errorf("%s: CSP %q", path, csp)
+		}
+		if rec.Header().Get("X-Frame-Options") != "DENY" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: headers %v", path, rec.Header())
+		}
+	}
+	page := get("/dashboard/").Body.String()
+	if strings.Contains(page, "<script>") || strings.Contains(page, "style=") || strings.Contains(page, "http") && strings.Contains(page, "://") {
+		t.Error("the page must not have inline script/style or load anything from another site")
+	}
+	js := get("/dashboard/app.js").Body.String()
+	if strings.Contains(js, "innerHTML") || strings.Contains(js, "localStorage") {
+		t.Error("app.js must not use innerHTML or localStorage")
+	}
+	if rec := get("/dashboard/missing.js"); rec.Code != 404 {
+		t.Errorf("missing file: %d", rec.Code)
+	}
+	if rec := get("/v1/agents"); rec.Header().Get("Content-Security-Policy") != "default-src 'none'" {
+		t.Error("API answers keep the strict CSP")
 	}
 }

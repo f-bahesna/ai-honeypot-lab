@@ -31,6 +31,9 @@ import (
 	"github.com/f-bahesna/ai-honeypot-lab/internal/shipper"
 )
 
+// version is set at build time: -ldflags "-X main.version=v1.0.0".
+var version = "dev"
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	code := start(ctx, os.Args[1:], os.Getenv, os.Stdout, slog.New(slog.NewJSONHandler(os.Stderr, nil)))
@@ -103,18 +106,22 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 	// If any service fails, stop the others too.
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	mon := &detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}
 	services := []func() error{
 		func() error { return (&honeypot.SSH{Rec: rec, HostKey: hostKey}).Serve(ctx, sshLn) },
 		func() error { return (&honeypot.HTTP{Rec: rec}).Serve(ctx, httpLn) },
-		func() error {
-			return (&detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}).Run(ctx)
-		},
+		func() error { return mon.Run(ctx) },
 	}
 	if cfg.APIURL != "" {
 		sh := &shipper.Shipper{
 			APIURL: cfg.APIURL, AgentID: cfg.AgentID, Kind: "honeypot", EnrollToken: cfg.EnrollToken,
 			EventsFile: cfg.EventsFile(), OffsetFile: cfg.OffsetFile(), TokenFile: cfg.TokenFile(),
 			Interval: cfg.ShipInterval, Log: log,
+			// The listeners stop the whole agent if they fail, so while it runs they are ok.
+			HeartbeatEvery: cfg.HeartbeatInterval, Version: version,
+			Health: func() map[string]string {
+				return map[string]string{"ssh": "ok", "http": "ok", "fim": mon.Health()}
+			},
 		}
 		services = append(services, func() error { return sh.Run(ctx) })
 	}

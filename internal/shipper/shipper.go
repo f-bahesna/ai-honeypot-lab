@@ -35,6 +35,7 @@ import (
 	"time"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 )
 
 // Defaults for zero-valued fields.
@@ -61,22 +62,38 @@ type Shipper struct {
 	Client     *http.Client
 	Log        *slog.Logger
 
-	token string
+	// Heartbeats (0 = off): every HeartbeatEvery, tell the API this agent is
+	// alive, with Version, the parts Health reports, and the backlog.
+	HeartbeatEvery time.Duration
+	Version        string
+	Health         func() map[string]string
+
+	token    string
+	started  time.Time
+	nextBeat time.Time
+	lastErr  error
 }
 
 // Run ships until ctx is cancelled. Failures are logged and retried with a
 // growing wait (Interval, 2x, 4x ... up to MaxBackoff); they never stop the agent.
 func (s *Shipper) Run(ctx context.Context) error {
 	s.defaults()
-	s.Log.Info("shipping events", "api", s.APIURL, "every", s.Interval.String())
+	s.Log.Info("shipping events", "api", s.APIURL, "every", s.Interval.String(), "heartbeat_every", s.HeartbeatEvery.String())
+	s.started = time.Now()
+	s.nextBeat = s.started.Add(time.Second) // let the agent's parts finish their first check
 	wait, backoff := time.Duration(0), time.Duration(0)
 	for {
+		if s.HeartbeatEvery > 0 {
+			wait = min(wait, max(0, time.Until(s.nextBeat))) // never sleep past a due heartbeat
+		}
 		select {
 		case <-ctx.Done():
 			return nil
 		case <-time.After(wait):
 		}
 		more, err := s.ShipOnce(ctx)
+		s.lastErr = err
+		s.beatIfDue(ctx)
 		switch {
 		case ctx.Err() != nil:
 			return nil
@@ -90,6 +107,64 @@ func (s *Shipper) Run(ctx context.Context) error {
 			backoff, wait = 0, s.Interval
 		}
 	}
+}
+
+func (s *Shipper) beatIfDue(ctx context.Context) {
+	if s.HeartbeatEvery <= 0 || time.Now().Before(s.nextBeat) {
+		return
+	}
+	s.nextBeat = time.Now().Add(s.HeartbeatEvery)
+	if err := s.Heartbeat(ctx); err != nil && ctx.Err() == nil {
+		s.Log.Warn("heartbeat failed; will retry", "in", s.HeartbeatEvery.String(), "err", err)
+	}
+}
+
+// Heartbeat sends one heartbeat now.
+func (s *Shipper) Heartbeat(ctx context.Context) error {
+	s.defaults()
+	token, err := s.ensureToken(ctx)
+	if err != nil {
+		return err
+	}
+	parts := map[string]string{}
+	if s.Health != nil {
+		for k, v := range s.Health() {
+			parts[k] = v
+		}
+	}
+	parts["shipper"] = fleet.ComponentOK
+	if s.lastErr != nil {
+		parts["shipper"] = events.CleanText("error: "+s.lastErr.Error(), fleet.MaxComponentText)
+	}
+	uptime := int64(0)
+	if !s.started.IsZero() {
+		uptime = int64(time.Since(s.started).Seconds())
+	}
+	body, _ := json.Marshal(fleet.Heartbeat{
+		Version: s.Version, UptimeSeconds: uptime, IntervalSeconds: int(s.HeartbeatEvery / time.Second),
+		BacklogBytes: s.backlog(), Components: parts,
+	})
+	res, status, err := s.post(ctx, "/v1/agents/heartbeat", token, body)
+	switch {
+	case err != nil:
+		return err
+	case status == http.StatusUnauthorized:
+		s.token = ""
+		return errors.New("the API rejected this agent's token (was it rotated?)")
+	case status != http.StatusOK:
+		return fmt.Errorf("POST /v1/agents/heartbeat: HTTP %d: %s", status, events.CleanText(string(res), 200))
+	}
+	return nil
+}
+
+// backlog is how many bytes of the events file the API has not confirmed yet.
+func (s *Shipper) backlog() int64 {
+	fi, err := os.Stat(s.EventsFile)
+	if err != nil {
+		return 0
+	}
+	off, _ := s.readOffset()
+	return max(0, fi.Size()-off)
 }
 
 func (s *Shipper) defaults() {
