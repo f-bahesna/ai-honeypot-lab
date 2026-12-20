@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
@@ -21,6 +22,30 @@ type Monitor struct {
 	Baseline Snapshot
 	Interval time.Duration
 	Rec      *events.Recorder
+
+	mu     sync.Mutex
+	health string
+}
+
+// Health is "ok" after a good scan, or the last scan error. The agent puts
+// it in its heartbeat, so a monitor that cannot read its folder shows up as
+// "degraded" on the server instead of silently reporting nothing.
+func (m *Monitor) Health() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.health == "" {
+		return "starting"
+	}
+	return m.health
+}
+
+func (m *Monitor) setHealth(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.health = "ok"
+	if err != nil {
+		m.health = "scan failed: " + err.Error()
+	}
 }
 
 // Run scans until ctx is cancelled. A failed scan is logged and retried on
@@ -31,6 +56,7 @@ func (m *Monitor) Run(ctx context.Context) error {
 	defer t.Stop()
 	for {
 		cur, err := Scan(m.Dir)
+		m.setHealth(err)
 		if err != nil {
 			m.Rec.Log.Error("fim scan failed", "dir", m.Dir, "err", err)
 		} else {

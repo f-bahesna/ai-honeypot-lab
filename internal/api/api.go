@@ -4,10 +4,12 @@
 //
 //	GET  /healthz              public   liveness
 //	POST /v1/agents/register   enroll or admin token   register an agent, get its own token
+//	POST /v1/agents/heartbeat  agent token             "I am alive": version, parts, backlog
 //	POST /v1/events            agent token             send a batch of events
 //	GET  /v1/events            admin token             query stored events
-//	GET  /v1/agents            admin token             list agents
+//	GET  /v1/agents            admin token             list agents with their health status
 //	GET  /v1/report            admin token             incidents found by rules, explained by an LLM
+//	GET  /dashboard/           public page; it asks for the admin token and calls the endpoints above
 //
 // Three kinds of key, three levels of power:
 //
@@ -33,6 +35,7 @@ import (
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 )
 
@@ -56,6 +59,7 @@ type Store interface {
 	InsertEvents(ctx context.Context, agentID string, evs []events.Event) (int, error)
 	ListEvents(ctx context.Context, f store.EventFilter) ([]store.StoredEvent, error)
 	ListAgents(ctx context.Context) ([]store.Agent, error)
+	RecordHeartbeat(ctx context.Context, agentID string, hb fleet.Heartbeat) error
 }
 
 // Reporter builds the incident report. *analyzer.Analyzer implements it.
@@ -91,10 +95,13 @@ func NewHandler(cfg Config) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("POST /v1/agents/register", s.register)
+	mux.HandleFunc("POST /v1/agents/heartbeat", s.heartbeat)
 	mux.HandleFunc("POST /v1/events", s.ingest)
 	mux.HandleFunc("GET /v1/events", s.requireAdmin(s.listEvents))
 	mux.HandleFunc("GET /v1/agents", s.requireAdmin(s.listAgents))
 	mux.HandleFunc("GET /v1/report", s.requireAdmin(s.report))
+	mux.Handle("GET /dashboard/", dashboardHandler())
+	mux.Handle("GET /{$}", http.RedirectHandler("/dashboard/", http.StatusFound))
 	return securityHeaders(mux)
 }
 
@@ -151,6 +158,29 @@ func (s *server) register(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("agent registered", "agent_id", req.AgentID, "kind", req.Kind, "rotated", rotated, "by_admin", isAdmin)
 	writeJSON(w, http.StatusCreated, registerResponse{AgentID: req.AgentID, Token: token, Rotated: rotated})
+}
+
+// --- heartbeat ---
+
+func (s *server) heartbeat(w http.ResponseWriter, r *http.Request) {
+	agentID, ok := s.agentFromToken(w, r)
+	if !ok {
+		return
+	}
+	var hb fleet.Heartbeat
+	if !decodeBody(w, r, &hb) {
+		return
+	}
+	hb.Normalize()
+	if err := hb.Validate(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Store.RecordHeartbeat(r.Context(), agentID, hb); err != nil {
+		s.internalError(w, "record heartbeat", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // --- ingestion ---
@@ -262,7 +292,16 @@ func (s *server) listAgents(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "list agents", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"agents": list})
+	type agentView struct {
+		store.Agent
+		fleet.Health
+	}
+	now := s.Now()
+	out := make([]agentView, 0, len(list))
+	for _, a := range list {
+		out = append(out, agentView{a, fleet.Assess(a.LastHeartbeatAt, a.Heartbeat, a.LastSeenAt, now)})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": out})
 }
 
 // report correlates recent events. ?since=6h sets the window (1m to 7 days).

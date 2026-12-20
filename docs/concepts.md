@@ -60,3 +60,7 @@ Short theory per module. Each bullet is one idea.
 - Heartbeats tell the server an agent is alive. Missing heartbeats mark it disconnected, not "safe".
 - Authentication: who is this agent. Authorization: what may it do, here only write its own events.
 - Observability: logs, counts per type, and last-seen time per agent answer "is the system working?"
+- Liveness vs health: a heartbeat proves the process runs; per-part health ("fim: scan failed") proves it still does its job.
+- The agent states its own heartbeat interval, so the server can tell "late" from "slow by design"; here 3 missed heartbeats mean offline.
+- Backlog: events written but not yet confirmed by the server. A growing backlog means the agent sees things the server does not.
+- A dashboard is just another API client. It gets no extra power, holds no data, and must treat every value as untrusted text.

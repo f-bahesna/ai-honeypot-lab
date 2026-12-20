@@ -17,14 +17,16 @@ flowchart LR
     MOCK["mock-target<br/>(vulnerable-looking banners)"]
     subgraph central["api"]
       ING["Ingest + validate<br/>POST /v1/events"]
-      REG["Agents<br/>register, tokens, last seen"]
+      REG["Agents<br/>register, tokens, heartbeats, status"]
+      UI["Dashboard<br/>/dashboard/ (admin token)"]
       AN["Analyzer<br/>rules first, then LLM"]
     end
     DB[("PostgreSQL<br/>internal network")]
     LLM["LLM provider<br/>mock (default) or real API"]
   end
   Q -- "REST + agent token" --> ING
-  Q -- "register once (enroll token)" --> REG
+  Q -- "register once (enroll token), heartbeat every 30 s" --> REG
+  UI -- "GET /v1/agents, events, report" --> REG
   PROBE -- "banner checks" --> MOCK
   PROBE -- "findings as events" --> ING
   INTEL --> PROBE
@@ -41,15 +43,16 @@ flowchart LR
 |---|---|---|
 | `internal/events` | The event shape, validation, text cleaning, `Recorder` (the one path every producer uses), JSON Lines output. | 1 ✅ |
 | `internal/config` | Env settings. Refuses non-loopback listen addresses unless opted in. | 1 ✅ |
-| `cmd/api` + `internal/api` | Central server: health (✅), agent registration, event ingest and queries with 3 token types, incident report (✅). | 1, 4, 6 ✅ |
+| `cmd/api` + `internal/api` | Central server: health, agent registration, heartbeats, event ingest and queries with 3 token types, incident report, read-only dashboard. | 1, 4, 6, 7 ✅ |
 | `internal/honeypot` | Low-interaction fake SSH and HTTP services. Record, never execute. | 2 ✅ |
 | `internal/detection` | Baseline of SHA-256 hashes for `lab-data/watched`; diff on each scan. Opens files only through `os.Root`. | 3 ✅ |
-| `cmd/honeypot-agent` | Runs honeypot + file monitor, writes `lab-data/events.jsonl`, and ships it when `API_URL` is set. | 2, 3, 4 ✅ |
+| `cmd/honeypot-agent` | Runs honeypot + file monitor, writes `lab-data/events.jsonl`, and ships it plus a heartbeat when `API_URL` is set. | 2, 3, 4, 7 ✅ |
 | `internal/shipper` | Reads `events.jsonl` from the last confirmed offset, registers once, sends batches of 100, retries with a growing wait. | 4 ✅ |
 | `internal/store` | PostgreSQL access and embedded migrations. Insert with `ON CONFLICT (agent_id, id) DO NOTHING`. | 4 ✅ |
 | `internal/intel` | Load the curated CVE feed (`data/cve-feed.json`, from NVD) and the optional CISA KEV file; compare versions like `9.3p2`; match product + version to CVEs. | 5 ✅ |
 | `internal/probe` + `cmd/security-probe` | Validate targets against the allowlist, read one banner per target, turn matches into `probe.finding` events, optionally ship them as agent `probe-01`. | 5 ✅ |
 | `internal/mocktarget` + `cmd/mock-target` | A fake "old server": only announces OpenSSH 9.1 and Apache 2.4.49, serves nothing. | 5 ✅ |
+| `internal/fleet` | Heartbeat contract and status rules: online, degraded, offline (3 missed), unknown (never sent one). Status is computed on read. | 7 ✅ |
 | `internal/analyzer` | 4 fixed rules group events into incidents and set severity and actions. An `LLM` (mock by default, or Claude) only writes a summary; bad or failed answers fall back to rule text. Served as `GET /v1/report`. | 6 ✅ |
 
 ## Minimum viable implementation
@@ -86,5 +89,7 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 | Vuln data | Local JSON files, optional KEV download | Live NVD API on each run: rate-limited, and results change under the learner. |
 | Probe method | Read the banner the service sends anyway (one connection per target) | Port scanning or exploit checks: noisy, can break services, and turns a lab tool into an attack tool. |
 | Severity of a match | CVSS start, KEV raises to at least high, weak evidence lowers one level | CVSS alone: ignores "exploited in the wild" and treats a guess like a confirmed fact. |
+| Agent liveness | Agent pushes a heartbeat; server computes status on read | Server polls agents: needs a way into every agent network, which is exactly what attackers want. A background "mark offline" job: one more moving part, and the stored status would go stale. |
+| Dashboard | 3 static files served by the API, plain JS, same admin token | A frontend framework and build step: much more code to secure for 3 tables. |
 | AI | Rules decide, LLM explains | LLM decides: not repeatable and can be steered by attacker text inside events (prompt injection). |
 | Dependencies | Go standard library + one Postgres driver | Web framework / ORM: nothing in this lab needs them. |

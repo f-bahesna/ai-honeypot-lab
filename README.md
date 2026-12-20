@@ -10,7 +10,7 @@ If it prints `ok` lines, you are ready for the 10-minute quick start below.
 - A **honeypot** is a fake server.
   No real person uses it, so anyone who knocks on its door is suspicious.
 - This lab runs a fake server **on your own laptop only**, attacks it with a script, and shows you what was caught.
-- Later lessons add a central server, a vulnerability checker, and an AI helper that explains what happened.
+- Later lessons add a central server, a vulnerability checker, an AI helper that explains what happened, and a dashboard for all your agents.
 
 It is a learning project written in Go.
 It is not a security product.
@@ -100,7 +100,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.
-Fixed rules make that guess, so it can be wrong in both directions (see "8 words you need" below).
+Fixed rules make that guess, so it can be wrong in both directions (see "9 words you need" below).
 
 ## Lesson 2: catch changed files (5 minutes)
 
@@ -236,7 +236,45 @@ An AI that decides could be tricked; an AI that only explains cannot change the 
 **Use the real Claude (optional, costs money):** by default a built-in "mock" writes the sentences, offline and free.
 Run `ant auth login` once (or set `ANTHROPIC_API_KEY`), then start terminal 1 with `LLM_PROVIDER=anthropic make run-api`.
 
-## 8 words you need
+## Lesson 6: watch your agents from one screen (5 minutes)
+
+So far each lesson needed several terminals.
+`make demo` starts everything in one terminal, runs all the attacks and the probe, and prints the result:
+
+```bash
+make demo
+```
+
+```text
+== Agents
+honeypot-01  online   last heartbeat 9s ago                                  45 events
+probe-01     unknown  never sent a heartbeat; last events 3s ago (...)       24 events
+
+== Incidents
+4 incident(s) from 69 events, explained by mock
+[CRITICAL] Attack from 127.0.0.1 followed by file changes on honeypot-01 within 9s
+```
+
+Now open `http://127.0.0.1:8080/dashboard/` and paste `API_ADMIN_TOKEN` from `.env`.
+
+✅ **Done: every agent, every incident and the newest events on one page, refreshed every 5 seconds.**
+
+**What the colors mean:**
+
+| Status | Meaning |
+|---|---|
+| `online` | It said "I am alive" on time, and all its parts are ok. |
+| `degraded` | It is alive, but a part reports a problem, for example `fim: scan failed`. |
+| `offline` | It missed 3 heartbeats in a row. Find out why: crashed, network down, or switched off by an attacker. |
+| `unknown` | It never sent a heartbeat. Normal for the probe, which runs once and exits. |
+
+**Try it:** stop only the honeypot with the `kill -INT` line the demo prints.
+About 30 seconds later it turns `offline`.
+Silence is not safety: an agent that stops talking needs a look, not a shrug.
+
+Press Ctrl-C in the demo terminal to stop everything.
+
+## 9 words you need
 
 | Word | Meaning |
 |---|---|
@@ -247,6 +285,7 @@ Run `ant auth login` once (or set `ANTHROPIC_API_KEY`), then start terminal 1 wi
 | **False alarm / missed attack** | False alarm: a warning for something harmless. Missed attack: something bad with no warning. Every detection system has both. |
 | **CVE** | The public ID of one known weakness, for example `CVE-2021-41773`. **KEV** marks the ones attackers are already using. |
 | **Token** | A long secret string that works like a key card. The honeypot gets a key card that can only add events, never read them. |
+| **Heartbeat** | A short "I am alive" message an agent sends every 30 seconds. No heartbeat for a while means something is wrong. |
 | **Incident** | A group of events that tell one story, for example "attack, then a new script". You act on incidents, not on single events. |
 
 ## How the pieces fit
@@ -261,7 +300,11 @@ flowchart LR
   P["Probe<br/>(make probe-online)"] -- "lesson 4: reads versions" --> H
   P --> API
   API -- "lesson 5" --> AI["AI helper<br/>explains, never acts"]
+  H -. "lesson 6: heartbeat" .-> API
+  API -- "lesson 6" --> D["Dashboard<br/>all agents, one page"]
 ```
+
+Dotted line: a small "I am alive" message every 30 s.
 
 Full design and trade-offs: [docs/architecture.md](docs/architecture.md).
 
@@ -277,8 +320,9 @@ Full design and trade-offs: [docs/architecture.md](docs/architecture.md).
 | 3. Central server | Sending events safely, retries, keys for each agent | 10 min |
 | 4. Known weaknesses | CVEs, KEV, why a version number is only a clue | 10 min |
 | 5. AI helper | Incidents, why rules decide and AI only explains | 5 min |
+| 6. Many agents | Heartbeats, online / offline, one dashboard | 5 min |
 
-**Coming next:** 6. managing many agents (registering agents and keys already work).
+**All 7 lessons are done.** Ideas to go further: [docs/learning-path.md](docs/learning-path.md) ends every module with an exercise.
 
 Step-by-step exercises for each lesson: [docs/learning-path.md](docs/learning-path.md).
 Short theory: [docs/concepts.md](docs/concepts.md).
@@ -315,7 +359,7 @@ Details: [docs/security-model.md](docs/security-model.md).
 ## All commands
 
 Run `make` to see every command with a one-line description.
-The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make events`, `make report`, `make clean` (deletes `lab-data/`, including the lab database).
+The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make demo`, `make events`, `make report`, `make dashboard`, `make clean` (deletes `lab-data/`, including the lab database).
 
 Docker (`make up`) is included but not verified yet; use the commands above for now.
 

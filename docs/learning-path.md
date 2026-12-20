@@ -11,7 +11,7 @@ Each module below lists architecture, code, one exercise, the expected result an
 | 3. Security event pipeline | 4 | Done |
 | 4. External security probe | 5 | Done |
 | 5. AI security analyzer | 6 | Done |
-| 6. Centralized agent management | 4 + 7 | Part done: register, tokens, agent list |
+| 6. Centralized agent management | 4 + 7 | Done |
 
 ## Module 0: Foundation
 
@@ -183,8 +183,7 @@ Then break it on purpose: stop `make run-api` with `Ctrl+C`, run `make simulate`
 
 ## Module 6 (part 1): Agent identity
 
-Phase 4 delivers registration and keys.
-Health monitoring and the agent dashboard come in Phase 7.
+Phase 4 delivers registration and keys; part 2 (after Module 5) adds health and the dashboard.
 
 **Three keys, three levels of power:**
 
@@ -338,6 +337,59 @@ Now change `MinAttackerEvents` in `rules.go` from 3 to 20 and run `make report` 
 
 **Key takeaway:** let fixed rules decide what is dangerous and let the AI only explain it, so an attacker who writes "ignore your instructions" into a log line changes nothing.
 
-## The rest of Module 6
+## Module 6 (part 2): Agent health and the dashboard
 
-Filled in as Phase 7 lands, in the same format.
+**Theory:** [concepts.md#6-agent-management](concepts.md#6-agent-management).
+
+**Architecture:**
+
+```mermaid
+flowchart LR
+  subgraph agent["honeypot-agent"]
+    P["Parts report health<br/>ssh, http, fim, shipper"] --> HB["Heartbeat every 30 s<br/>version, uptime, backlog"]
+  end
+  HB -- "POST /v1/agents/heartbeat<br/>(agent token)" --> API["API<br/>validates, stores latest only"]
+  API --> DB[("agents.heartbeat")]
+  DB --> ST{"Status on read"}
+  ST --> ON["online<br/>on time, all parts ok"]
+  ST --> DG["degraded<br/>on time, a part reports a problem"]
+  ST --> OFF["offline<br/>3 heartbeats missed"]
+  ST --> UNK["unknown<br/>never sent one (the probe)"]
+  ST --> UI["make agents / dashboard"]
+```
+
+**Implementation:**
+- Heartbeat contract, validation, status rules: `internal/fleet/fleet.go`
+- Sending heartbeats and the backlog (bytes not yet confirmed): `internal/shipper/shipper.go`
+- File monitor health (`ok` or the last scan error): `internal/detection/monitor.go`
+- Endpoint, agent status in `GET /v1/agents`: `internal/api/api.go`
+- Dashboard (3 static files, strict CSP): `internal/api/dashboard.go`, `internal/api/dashboard/`
+- One-command tour: `scripts/demo.sh`
+
+**Practice:**
+
+```bash
+make demo        # starts everything, attacks, probes, prints agents and incidents (about 1 minute)
+make dashboard   # prints http://127.0.0.1:8080/dashboard/; sign in with API_ADMIN_TOKEN from .env
+```
+
+The demo sends a heartbeat every 10 s so changes show quickly.
+In a second terminal, stop only the honeypot with the `kill -INT <pid>` line the demo prints, wait 35 s, then run `make agents`.
+
+**Expected result:**
+
+```text
+honeypot-01  honeypot  offline  no heartbeat for 38s (expected every 10s)                                  30 events
+probe-01     probe     unknown  never sent a heartbeat; last events 1m51s ago (one-shot tools like ...)    16 events
+```
+
+- Before the kill, `honeypot-01` is `online` with `last heartbeat 9s ago`.
+- The dashboard shows the same: a green `online` badge turns into a red `offline` one within 5 s of the third missed heartbeat.
+- The probe stays `unknown`: it runs once and exits, so silence is normal for it.
+
+**Exercise:** make an agent `degraded` without stopping it.
+While `make demo` runs, run `chmod 000 lab-data/watched`.
+Within one heartbeat, `make agents` shows `degraded  fim: scan failed: ...`, and the `fim` part turns red on the dashboard.
+Run `chmod 700 lab-data/watched` and it returns to `online`.
+
+**Key takeaway:** an agent that says nothing is not "safe", it is unknown; only a regular heartbeat with the health of each part tells "idle" apart from "dead" or "disabled by an attacker".

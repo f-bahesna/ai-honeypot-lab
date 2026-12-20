@@ -66,6 +66,8 @@ type Incident struct {
 	EvidenceIDs []string          `json:"evidence_event_ids"`
 	Actions     []string          `json:"recommended_actions"`
 	AI          *Explanation      `json:"ai,omitempty"`
+
+	times []time.Time // when each event happened, oldest first; used by rule 4
 }
 
 // Correlate applies every rule to evs (any order) and returns the incidents,
@@ -256,6 +258,8 @@ func vulnerableServices(evs []store.StoredEvent) []Incident {
 
 // Rule 4: an attacker hit an agent, and a high-risk file changed on the same
 // agent soon after. Each signal alone is common; together they tell a story.
+// The gap is measured from the latest attack event before the change, so an
+// address that also visited hours ago still matches today's attack.
 func attackThenChange(attackers, tamper []Incident) []Incident {
 	var out []Incident
 	for _, a := range attackers {
@@ -263,11 +267,12 @@ func attackThenChange(attackers, tamper []Incident) []Incident {
 			if a.Facts["agent_id"] != f.Facts["agent_id"] {
 				continue
 			}
-			gap := f.LastSeen.Sub(a.FirstSeen)
-			if gap < 0 || gap > AttackChangeGap {
+			attackAt, changeAt, ok := firstChangeAfterAttack(a.times, f.times)
+			if !ok {
 				continue
 			}
-			first, last := a.FirstSeen, maxTime(a.LastSeen, f.LastSeen)
+			gap := changeAt.Sub(attackAt)
+			first, last := attackAt, maxTime(a.LastSeen, f.LastSeen)
 			inc := Incident{
 				Rule:     RuleAttackThenChange,
 				Severity: events.SeverityCritical,
@@ -294,10 +299,27 @@ func attackThenChange(attackers, tamper []Incident) []Incident {
 	return out
 }
 
+// firstChangeAfterAttack finds the first change that comes at most
+// AttackChangeGap after an attack event, and that attack event.
+func firstChangeAfterAttack(attacks, changes []time.Time) (attackAt, changeAt time.Time, ok bool) {
+	for _, c := range changes {
+		i := sort.Search(len(attacks), func(i int) bool { return attacks[i].After(c) }) // first attack after c
+		if i == 0 {
+			continue // no attack before this change
+		}
+		if latest := attacks[i-1]; c.Sub(latest) <= AttackChangeGap {
+			return latest, c, true
+		}
+	}
+	return time.Time{}, time.Time{}, false
+}
+
 func newIncident(rule, key string, group []store.StoredEvent, sev events.Severity, title string, facts map[string]string, actions []string) Incident {
 	ids := make([]string, 0, len(group))
+	times := make([]time.Time, 0, len(group))
 	for _, e := range group {
 		ids = append(ids, e.ID)
+		times = append(times, e.OccurredAt)
 	}
 	for k, v := range facts {
 		if v == "" {
@@ -307,7 +329,7 @@ func newIncident(rule, key string, group []store.StoredEvent, sev events.Severit
 	return Incident{
 		ID: incidentID(rule, key), Rule: rule, Title: title, Severity: sev,
 		FirstSeen: group[0].OccurredAt, LastSeen: group[len(group)-1].OccurredAt, EventCount: len(group),
-		Facts: facts, EvidenceIDs: capIDs(ids), Actions: actions,
+		Facts: facts, EvidenceIDs: capIDs(ids), Actions: actions, times: times,
 	}
 }
 

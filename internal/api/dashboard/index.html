@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Honeypot Lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◎</span>
+      <h1>AI Honeypot Lab</h1>
+    </div>
+    <div class="top-right">
+      <span id="api-status" class="pill pill-muted">API: checking</span>
+      <button id="logout" class="btn btn-quiet" type="button" hidden>Forget token</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="login" class="card login" hidden>
+      <h2>Sign in</h2>
+      <p class="muted">Paste the admin token (<code>API_ADMIN_TOKEN</code> in <code>.env</code>).
+        It is kept in this tab only and forgotten when the tab closes.</p>
+      <div class="login-row">
+        <label class="sr-only" for="token">Admin token</label>
+        <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Admin token">
+        <button id="signin" class="btn" type="button">Open dashboard</button>
+      </div>
+      <p id="login-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <div id="app" hidden>
+      <section class="stats" aria-label="Summary">
+        <div class="stat"><span class="stat-label">Agents online</span><span id="stat-online" class="stat-value">-</span></div>
+        <div class="stat"><span class="stat-label">Need attention</span><span id="stat-attention" class="stat-value">-</span></div>
+        <div class="stat"><span class="stat-label">Events stored</span><span id="stat-events" class="stat-value">-</span></div>
+        <div class="stat"><span class="stat-label">Last refresh</span><span id="stat-refresh" class="stat-value stat-small">-</span></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Agents</h2>
+          <span class="muted small">Refreshes every 5 s</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Agent</th><th>Status</th><th>Why</th><th>Parts</th><th class="num">Waiting to send</th><th class="num">Events</th></tr></thead>
+            <tbody id="agents"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Incidents</h2>
+          <div class="head-actions">
+            <span id="report-meta" class="muted small"></span>
+            <button id="report-btn" class="btn" type="button">Build report</button>
+          </div>
+        </div>
+        <p class="muted small">Rules decide severity and actions; the AI only explains.
+          With <code>LLM_PROVIDER=anthropic</code> each report calls Claude and costs money, so it runs only when you click.</p>
+        <div id="incidents" class="incidents"><p class="empty">Click "Build report" to group the last 24 h of events into incidents.</p></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Latest events</h2>
+          <span class="muted small">Newest 20</span>
+        </div>
+        <div class="table-wrap">
+          <table class="wide">
+            <thead><tr><th>Time (UTC)</th><th>Severity</th><th>Agent</th><th>Type</th><th>Summary</th></tr></thead>
+            <tbody id="events"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

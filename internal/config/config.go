@@ -96,6 +96,9 @@ type Honeypot struct {
 	APIURL       string
 	EnrollToken  string
 	ShipInterval time.Duration
+	// HeartbeatInterval is how often the agent tells the API it is alive.
+	// The API calls it offline after 3 missed heartbeats.
+	HeartbeatInterval time.Duration
 }
 
 func (h Honeypot) EventsFile() string   { return filepath.Join(h.DataDir, "events.jsonl") }
@@ -136,6 +139,11 @@ func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 		return Honeypot{}, fmt.Errorf("SHIP_INTERVAL %q: a duration between 100ms and 1h", getenv("SHIP_INTERVAL"))
 	}
 	cfg.ShipInterval = ship
+	beat, err := time.ParseDuration(envOr(getenv, "HEARTBEAT_INTERVAL", "30s"))
+	if err != nil || beat < 5*time.Second || beat > time.Hour {
+		return Honeypot{}, fmt.Errorf("HEARTBEAT_INTERVAL %q: a duration between 5s and 1h", getenv("HEARTBEAT_INTERVAL"))
+	}
+	cfg.HeartbeatInterval = beat
 	cfg.EnrollToken = getenv("AGENT_ENROLL_TOKEN")
 	if cfg.APIURL, err = loadAPIURL(getenv); err != nil {
 		return Honeypot{}, err

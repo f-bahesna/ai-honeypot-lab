@@ -104,7 +104,7 @@ func TestLoadHoneypot_Defaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Honeypot{AgentID: "honeypot-01", SSHAddr: "127.0.0.1:2222", HTTPAddr: "127.0.0.1:8081", DataDir: "lab-data",
-		FIMInterval: 5 * time.Second, ShipInterval: 2 * time.Second}
+		FIMInterval: 5 * time.Second, ShipInterval: 2 * time.Second, HeartbeatInterval: 30 * time.Second}
 	if cfg != want {
 		t.Fatalf("got %+v", cfg)
 	}
@@ -146,6 +146,7 @@ func TestLoadHoneypot_BadInput(t *testing.T) {
 		"too fast":      {"FIM_INTERVAL": "10ms"},
 		"too slow":      {"FIM_INTERVAL": "2h"},
 		"bad ship":      {"SHIP_INTERVAL": "1ms"},
+		"bad heartbeat": {"HEARTBEAT_INTERVAL": "1s"},
 		"ftp api url":   {"API_URL": "ftp://api:21"},
 		"api url creds": {"API_URL": "http://user:pw@api:8080"},
 		"api url query": {"API_URL": "http://api:8080?x=1"},

@@ -195,7 +195,7 @@ func TestAgent_ShipsToAPI(t *testing.T) {
 	httpAddr := freeAddr(t)
 	env := envMap(map[string]string{
 		"HONEYPOT_SSH_ADDR": freeAddr(t), "HONEYPOT_HTTP_ADDR": httpAddr, "LAB_DATA_DIR": data,
-		"API_URL": apiSrv.URL, "AGENT_ENROLL_TOKEN": enroll, "SHIP_INTERVAL": "100ms",
+		"API_URL": apiSrv.URL, "AGENT_ENROLL_TOKEN": enroll, "SHIP_INTERVAL": "100ms", "HEARTBEAT_INTERVAL": "5s",
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -211,6 +211,14 @@ func TestAgent_ShipsToAPI(t *testing.T) {
 	waitFor(t, "event in database", func() bool {
 		got, err := db.ListEvents(context.Background(), store.EventFilter{AgentID: "honeypot-01", Limit: 10})
 		return err == nil && len(got) > 0 && got[0].Attributes["indicator"] == "sensitive_path"
+	})
+	waitFor(t, "heartbeat with every part ok", func() bool {
+		agents, err := db.ListAgents(context.Background())
+		if err != nil || len(agents) != 1 || agents[0].Heartbeat == nil {
+			return false
+		}
+		c := agents[0].Heartbeat.Components
+		return c["ssh"] == "ok" && c["http"] == "ok" && c["fim"] == "ok" && c["shipper"] == "ok" && agents[0].Heartbeat.IntervalSeconds == 5
 	})
 	cancel()
 	if code := <-done; code != 0 {

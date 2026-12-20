@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 )
 
 var (
@@ -42,6 +43,9 @@ type Agent struct {
 	RotatedAt    *time.Time `json:"rotated_at,omitempty"`
 	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
 	EventCount   int64      `json:"event_count"`
+	// Latest heartbeat; nil if the agent never sent one.
+	LastHeartbeatAt *time.Time       `json:"last_heartbeat_at,omitempty"`
+	Heartbeat       *fleet.Heartbeat `json:"heartbeat,omitempty"`
 }
 
 // StoredEvent is an event plus the time the API received it. The gap between
@@ -250,18 +254,28 @@ func (p *Postgres) ListEvents(ctx context.Context, f EventFilter) ([]StoredEvent
 	return out, rows.Err()
 }
 
+// RecordHeartbeat stores an agent's latest heartbeat, replacing the previous one.
+func (p *Postgres) RecordHeartbeat(ctx context.Context, agentID string, hb fleet.Heartbeat) error {
+	tag, err := p.pool.Exec(ctx, `UPDATE agents SET last_heartbeat_at = now(), last_seen_at = now(), heartbeat = $2 WHERE id = $1`, agentID, hb)
+	if err == nil && tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return err
+}
+
 // ListAgents returns every agent with its stored event count, by id.
 func (p *Postgres) ListAgents(ctx context.Context) ([]Agent, error) {
 	rows, err := p.pool.Query(ctx, `SELECT a.id, a.kind, a.registered_at, a.rotated_at, a.last_seen_at,
-			(SELECT count(*) FROM events e WHERE e.agent_id = a.id)
+			(SELECT count(*) FROM events e WHERE e.agent_id = a.id), a.last_heartbeat_at, a.heartbeat
 		FROM agents a ORDER BY a.id`)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Agent, error) {
 		var a Agent
-		err := r.Scan(&a.ID, &a.Kind, &a.RegisteredAt, &a.RotatedAt, &a.LastSeenAt, &a.EventCount)
+		err := r.Scan(&a.ID, &a.Kind, &a.RegisteredAt, &a.RotatedAt, &a.LastSeenAt, &a.EventCount, &a.LastHeartbeatAt, &a.Heartbeat)
 		a.RegisteredAt, a.RotatedAt, a.LastSeenAt = a.RegisteredAt.UTC(), utc(a.RotatedAt), utc(a.LastSeenAt)
+		a.LastHeartbeatAt = utc(a.LastHeartbeatAt)
 		return a, err
 	})
 }

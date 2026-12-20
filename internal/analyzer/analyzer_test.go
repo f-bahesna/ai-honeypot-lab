@@ -85,7 +85,7 @@ func TestCorrelate_LabStory(t *testing.T) {
 		t.Errorf("vulnerable (medium non-KEV finding must not count): %+v", v)
 	}
 	c := r[RuleAttackThenChange]
-	if c.Facts["gap_seconds"] != "300" || c.Facts["remote_ip"] != "127.0.0.1" || c.EventCount != 4 || len(c.EvidenceIDs) != 4 {
+	if c.Facts["gap_seconds"] != "298" || c.Facts["remote_ip"] != "127.0.0.1" || c.EventCount != 4 || len(c.EvidenceIDs) != 4 {
 		t.Errorf("combined: %+v", c)
 	}
 
@@ -141,6 +141,16 @@ func TestCorrelate_Thresholds(t *testing.T) {
 	if c := byRule(Correlate(later))[RuleAttackThenChange]; !c.LastSeen.Equal(t0.Add(time.Minute)) {
 		t.Errorf("last seen %v", c.LastSeen)
 	}
+	// The same address also visited 3 hours earlier: the gap is measured
+	// from the latest attack before the change, so it still matches.
+	revisit := []store.StoredEvent{
+		hp(events.TypeHoneypotCommand, events.SeverityHigh, -3*time.Hour, ip),
+		hp(events.TypeHoneypotCommand, events.SeverityHigh, 0, ip),
+		ev("honeypot-01", events.TypeFileCreated, events.SeverityHigh, 14*time.Second, map[string]string{"path": "x.sh"}),
+	}
+	if c := byRule(Correlate(revisit))[RuleAttackThenChange]; c.Facts["gap_seconds"] != "14" || !c.FirstSeen.Equal(t0) || !strings.HasSuffix(c.Title, "within 14s") {
+		t.Errorf("revisit: %+v", c)
+	}
 	// Different agents never combine.
 	other := append(oneHigh[:1:1], ev("honeypot-02", events.TypeFileCreated, events.SeverityHigh, time.Minute, map[string]string{"path": "x.sh"}))
 	if _, ok := byRule(Correlate(other))[RuleAttackThenChange]; ok {
@@ -176,7 +186,7 @@ func TestMock_ExplainsEveryRule(t *testing.T) {
 		}
 	}
 	got, _ := Mock{}.Explain(context.Background(), byRule(Correlate(labEvents()))[RuleAttackThenChange])
-	if !strings.Contains(got.Summary, "127.0.0.1") || !strings.Contains(got.Summary, "300 second") {
+	if !strings.Contains(got.Summary, "127.0.0.1") || !strings.Contains(got.Summary, "298 second") {
 		t.Errorf("mock text must use the rule's numbers: %q", got.Summary)
 	}
 	if _, err := (Mock{}).Explain(context.Background(), Incident{Rule: "unknown"}); err == nil {

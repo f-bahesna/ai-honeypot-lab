@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/fleet"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store/storetest"
 )
 
@@ -49,7 +50,7 @@ func TestOpen_MigrationsRunOnce(t *testing.T) {
 	}
 	p2.Close()
 	var n int
-	if err := p.pool.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 1 {
+	if err := p.pool.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("migrations recorded = %d, err %v", n, err)
 	}
 }
@@ -204,6 +205,39 @@ func TestClosedPool_ReturnsErrors(t *testing.T) {
 	}
 	if _, err := p.ListAgents(ctx); err == nil {
 		t.Error("list agents")
+	}
+	if err := p.RecordHeartbeat(ctx, "hp-01", fleet.Heartbeat{}); err == nil || errors.Is(err, ErrNotFound) {
+		t.Error("heartbeat")
+	}
+}
+
+func TestRecordHeartbeat(t *testing.T) {
+	p := openTest(t)
+	ctx := context.Background()
+	if _, err := p.RegisterAgent(ctx, "hp-01", "honeypot", []byte("h1"), false); err != nil {
+		t.Fatal(err)
+	}
+	agents, _ := p.ListAgents(ctx)
+	if agents[0].Heartbeat != nil || agents[0].LastHeartbeatAt != nil {
+		t.Fatalf("no heartbeat yet: %+v", agents[0])
+	}
+	hb := fleet.Heartbeat{Version: "dev", UptimeSeconds: 5, IntervalSeconds: 30, BacklogBytes: 120,
+		Components: map[string]string{"ssh": "ok", "fim": "scan failed: x"}}
+	if err := p.RecordHeartbeat(ctx, "hp-01", hb); err != nil {
+		t.Fatal(err)
+	}
+	hb.UptimeSeconds = 35
+	if err := p.RecordHeartbeat(ctx, "hp-01", hb); err != nil {
+		t.Fatal(err)
+	}
+	agents, err := p.ListAgents(ctx)
+	a := agents[0]
+	if err != nil || a.Heartbeat == nil || a.Heartbeat.UptimeSeconds != 35 || a.Heartbeat.Components["fim"] != "scan failed: x" ||
+		a.LastHeartbeatAt == nil || a.LastHeartbeatAt.Location() != time.UTC || a.LastSeenAt == nil {
+		t.Fatalf("%+v err %v", a, err)
+	}
+	if err := p.RecordHeartbeat(ctx, "ghost", hb); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("unknown agent: %v", err)
 	}
 }
 
