@@ -40,6 +40,8 @@ Short theory per module. Each bullet is one idea.
 - CISA KEV: a list of CVEs known to be exploited in the wild. A strong "patch this first" signal.
 - Vulnerability assessment finds and ranks likely weaknesses. Penetration testing tries to exploit them, with written permission.
 - Version matching from banners is a guess: vendors backport fixes without changing the version string.
+- Banner grabbing: many services announce their name and version when you connect. Attackers read this first, so you should too.
+- Prioritize with more than CVSS: a 5.9 that is in KEV deserves attention before a 9.8 nobody exploits, and a client-side flaw matters less on a server.
 
 ## 5. AI security analysis
 

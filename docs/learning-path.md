@@ -9,7 +9,7 @@ Each module below lists architecture, code, one exercise, the expected result an
 | 1. Honeypot fundamentals | 2 | Done |
 | 2. State change detection | 3 | Done |
 | 3. Security event pipeline | 4 | Done |
-| 4. External security probe | 5 | Planned |
+| 4. External security probe | 5 | Done |
 | 5. AI security analyzer | 6 | Planned |
 | 6. Centralized agent management | 4 + 7 | Part done: register, tokens, agent list |
 
@@ -205,6 +205,67 @@ make agent-rotate    # new token for honeypot-01; the old one stops working at o
 
 **Key takeaway:** give each part of the system only the key it needs; the honeypot is the part most likely to be broken into, so it holds the weakest key.
 
-## Modules 4, 5 and the rest of 6
+## Module 4: Vulnerability intelligence and a safe probe
+
+**Theory:** [concepts.md#4-vulnerability-intelligence-and-probes](concepts.md#4-vulnerability-intelligence-and-probes).
+
+**Architecture:**
+
+```mermaid
+flowchart LR
+  CFG["PROBE_TARGETS<br/>ssh://127.0.0.1:9022 ..."] --> AL{"Allowlist<br/>loopback IP, or allowed name<br/>that resolves to private IPs"}
+  AL -- "any entry refused" --> STOP["exit 1<br/>nothing contacted"]
+  AL -- "all ok" --> G["Grab banner<br/>1 connection per target"]
+  G --> ID["Identify<br/>OpenSSH 9.1, Apache 2.4.49"]
+  FEED["data/cve-feed.json<br/>(from NVD)"] --> M["Match version ranges"]
+  KEV["lab-data/kev.json<br/>(make intel-update)"] -.-> M
+  ID --> M --> SEV["Severity rules<br/>CVSS, KEV, confidence"] --> EV["probe.finding events<br/>file, then API"]
+```
+
+**Implementation:**
+- CVE feed, KEV list, version comparison: `internal/intel/intel.go`, `data/cve-feed.json`
+- Target allowlist: `internal/probe/target.go`
+- Banner grab, identify, severity rules: `internal/probe/probe.go`
+- Fake old server: `internal/mocktarget/mocktarget.go`
+- One-shot command and shipping as `probe-01`: `cmd/security-probe/main.go`
+
+**Practice:**
+
+```bash
+make run-api               # terminal 1
+make run-honeypot-online   # terminal 2
+make run-mock-target       # terminal 3
+make probe-online          # terminal 4
+make agents
+PROBE_TARGETS=ssh://8.8.8.8:22 make probe   # refused on purpose
+```
+
+**Expected result:** 8 rows, 7 of them CVEs.
+
+```text
+high      CVE-2023-38408  9.8  false  low     CVE-2023-38408 (CVSS 9.8): OpenSSH 9.1 on ssh://127.0.0.1:9022
+high      CVE-2024-6387   8.1  false  medium  CVE-2024-6387 regreSSHion (CVSS 8.1): OpenSSH 9.1 on ssh://127.0.0.1:9022
+medium    CVE-2023-48795  5.9  false  medium  CVE-2023-48795 Terrapin (CVSS 5.9): OpenSSH 9.1 on ssh://127.0.0.1:9022
+critical  CVE-2021-41773  9.8  true   medium  CVE-2021-41773 (CVSS 9.8, KEV): Apache httpd 2.4.49 on http://127.0.0.1:9080
+critical  CVE-2021-42013  9.8  true   medium  CVE-2021-42013 (CVSS 9.8, KEV): Apache httpd 2.4.49 on http://127.0.0.1:9080
+high      CVE-2023-38408  9.8  false  low     CVE-2023-38408 (CVSS 9.8): OpenSSH 8.2p1 on ssh://127.0.0.1:2222
+low       CVE-2023-48795  5.9  false  low     CVE-2023-48795 Terrapin (CVSS 5.9): OpenSSH 8.2p1 on ssh://127.0.0.1:2222
+info      -               -    -      -       probe: Apache httpd 2.4.41 on http://127.0.0.1:8081: no CVE in the local feed
+```
+
+- `make agents` lists `probe-01  probe  8` next to `honeypot-01`.
+- The honeypot also recorded the probe (`HTTP HEAD /`): your own scanner looks like an attacker, which is exactly how defenders spot scans.
+- The `8.8.8.8` run stops with `IP targets must be loopback` and contacts nothing.
+
+**How to read the rows:**
+- Terrapin is `medium` on the mock (9.1) but `low` on the honeypot (`8.2p1 Ubuntu-4ubuntu0.5`), because Ubuntu may have backported the fix: same CVE, weaker evidence.
+- CVE-2023-38408 scores 9.8 yet shows `high` with `low` confidence: it is a flaw in ssh-agent on clients, which a server banner cannot reveal.
+- The two Apache CVEs are `critical` and `KEV`: patch these first.
+
+**Exercise:** run `make intel-update`, then `make probe`. The log says `using CISA KEV catalog`. Now edit `data/cve-feed.json` and set `"kev": true` for CVE-2023-48795: nothing changes, because the downloaded list wins over the feed. Delete `lab-data/kev.json` and run again to see your edit take effect.
+
+**Key takeaway:** a version number is a clue, not proof; rank findings by "exploited in the wild" and by how sure you are, not by CVSS alone.
+
+## Module 5 and the rest of 6
 
 Filled in as each phase lands, in the same format.

@@ -12,13 +12,13 @@ flowchart LR
       HP --> Q
       FIM --> Q
     end
+    INTEL["Vuln intel<br/>data/cve-feed.json + CISA KEV file"]
     PROBE["security-probe<br/>allowlisted local targets only"]
     MOCK["mock-target<br/>(vulnerable-looking banners)"]
     subgraph central["api"]
       ING["Ingest + validate<br/>POST /v1/events"]
       REG["Agents<br/>register, tokens, last seen"]
       AN["Analyzer<br/>rules first, then LLM"]
-      INTEL["Vuln intel<br/>KEV / NVD JSON files"]
     end
     DB[("PostgreSQL<br/>internal network")]
     LLM["LLM provider<br/>mock (default) or real API"]
@@ -47,15 +47,16 @@ flowchart LR
 | `cmd/honeypot-agent` | Runs honeypot + file monitor, writes `lab-data/events.jsonl`, and ships it when `API_URL` is set. | 2, 3, 4 ✅ |
 | `internal/shipper` | Reads `events.jsonl` from the last confirmed offset, registers once, sends batches of 100, retries with a growing wait. | 4 ✅ |
 | `internal/store` | PostgreSQL access and embedded migrations. Insert with `ON CONFLICT (agent_id, id) DO NOTHING`. | 4 ✅ |
-| `internal/intelligence` | Load CISA KEV and NVD-style CVE JSON, match against an inventory file. | 5 |
-| `internal/probe` + `cmd/security-probe` | Banner/version checks against allowlisted local targets only. | 5 |
+| `internal/intel` | Load the curated CVE feed (`data/cve-feed.json`, from NVD) and the optional CISA KEV file; compare versions like `9.3p2`; match product + version to CVEs. | 5 ✅ |
+| `internal/probe` + `cmd/security-probe` | Validate targets against the allowlist, read one banner per target, turn matches into `probe.finding` events, optionally ship them as agent `probe-01`. | 5 ✅ |
+| `internal/mocktarget` + `cmd/mock-target` | A fake "old server": only announces OpenSSH 9.1 and Apache 2.4.49, serves nothing. | 5 ✅ |
 | `internal/analyzer` | Rule-based correlation, then an `LLM` interface for explanation. Mock by default. | 6 |
 
 ## Minimum viable implementation
 
 1. One agent binary that runs a fake SSH listener and a file monitor.
 2. One API that validates and stores events in one `events` table.
-3. One probe that reads a local inventory and a local CVE file, then checks one mock target.
+3. One probe that reads a local CVE file, then checks the banners of the mock target and the honeypot.
 4. One analyzer endpoint that groups events by source IP and returns a JSON report.
 
 Everything else (dashboards, multiple agent types, streaming) is out of scope.
@@ -83,5 +84,7 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 | File monitoring | Periodic hash scan of one directory | fsnotify: faster, but misses changes while the agent is down and differs per OS. A scan always compares against the baseline. |
 | Honeypot type | Low-interaction (fake banners and prompts) | High-interaction (real OS): realistic, but a compromise is real. Unsafe for a laptop lab. |
 | Vuln data | Local JSON files, optional KEV download | Live NVD API on each run: rate-limited, and results change under the learner. |
+| Probe method | Read the banner the service sends anyway (one connection per target) | Port scanning or exploit checks: noisy, can break services, and turns a lab tool into an attack tool. |
+| Severity of a match | CVSS start, KEV raises to at least high, weak evidence lowers one level | CVSS alone: ignores "exploited in the wild" and treats a guess like a confirmed fact. |
 | AI | Rules decide, LLM explains | LLM decides: not repeatable and can be steered by attacker text inside events (prompt injection). |
 | Dependencies | Go standard library + one Postgres driver | Web framework / ORM: nothing in this lab needs them. |

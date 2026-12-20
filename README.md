@@ -43,7 +43,7 @@ cd ai-honeypot-lab
 make test
 ```
 
-You should see 10 lines that start with `ok`.
+You should see 15 lines that start with `ok`.
 The first run may print `go: downloading go1.26.0`. That is normal: Go fetches the version this project needs.
 
 **Step 4. Start the trap (terminal 1)**
@@ -100,7 +100,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.
-Fixed rules make that guess, so it can be wrong in both directions (see "6 words you need" below).
+Fixed rules make that guess, so it can be wrong in both directions (see "7 words you need" below).
 
 ## Lesson 2: catch changed files (5 minutes)
 
@@ -169,7 +169,37 @@ The agent kept the events in its file and sent them when the API came back.
 **Why nothing is ever saved twice:** every event has a unique ID.
 If the agent sends the same 8 events again (for example because the answer got lost), the database still has 8, not 16.
 
-## 6 words you need
+## Lesson 4: find known weaknesses in your own servers (10 minutes)
+
+Most servers say their name and version the moment you connect, for example `OpenSSH 9.1`.
+Attackers read that first and look up which known weaknesses (CVEs) that version has.
+This lesson does the same to **your own** lab servers, so you know what to fix first.
+
+Keep terminals 1 and 2 from Lesson 3 running.
+
+1. Terminal 3: run `make run-mock-target` (a fake "old server" that only pretends to be outdated)
+2. Terminal 4: run `make probe-online`
+
+```text
+high      CVE-2024-6387   8.1  false  medium  CVE-2024-6387 regreSSHion (CVSS 8.1): OpenSSH 9.1 on ssh://127.0.0.1:9022
+critical  CVE-2021-41773  9.8  true   medium  CVE-2021-41773 (CVSS 9.8, KEV): Apache httpd 2.4.49 on http://127.0.0.1:9080
+low       CVE-2023-48795  5.9  false  low     CVE-2023-48795 Terrapin (CVSS 5.9): OpenSSH 8.2p1 on ssh://127.0.0.1:2222
+info      -               -    -      -       probe: Apache httpd 2.4.41 on http://127.0.0.1:8081: no CVE in the local feed
+```
+
+(3 of the 7 findings shown.)
+
+✅ **Done: 7 known weaknesses found, and the 2 to fix first are marked `critical` and `KEV`.**
+
+**How to read a row:** severity, CVE number, score from 0 to 10, `KEV` (attackers already use it), how sure we are, and where.
+
+The same weakness can be `medium` on one server and `low` on another.
+`8.2p1 Ubuntu` may already contain the fix, because Ubuntu patches old versions without changing the number.
+So the probe is less sure, and says so.
+
+**It refuses to scan others:** `PROBE_TARGETS=ssh://8.8.8.8:22 make probe` stops with `IP targets must be loopback` before connecting anywhere.
+
+## 7 words you need
 
 | Word | Meaning |
 |---|---|
@@ -178,6 +208,7 @@ If the agent sends the same 8 events again (for example because the answer got l
 | **Hash** | A fingerprint of a file's content. Change 1 byte and the fingerprint changes. |
 | **Baseline** | The saved fingerprints of files you trust. Every check compares against it. |
 | **False alarm / missed attack** | False alarm: a warning for something harmless. Missed attack: something bad with no warning. Every detection system has both. |
+| **CVE** | The public ID of one known weakness, for example `CVE-2021-41773`. **KEV** marks the ones attackers are already using. |
 | **Token** | A long secret string that works like a key card. The honeypot gets a key card that can only add events, never read them. |
 
 ## How the pieces fit
@@ -189,6 +220,8 @@ flowchart LR
   H --> L["Event log<br/>lab-data/events.jsonl"]
   M --> L
   L -- "lesson 3: sent every 2 s" --> API["Central server + database"]
+  P["Probe<br/>(make probe-online)"] -- "lesson 4: reads versions" --> H
+  P --> API
   API -. "lesson 5" .-> AI["AI helper<br/>explains, never acts"]
 ```
 
@@ -205,8 +238,9 @@ Full design and trade-offs: [docs/architecture.md](docs/architecture.md).
 | 1. Honeypot | How attackers knock on a server | 10 min |
 | 2. File changes | Baselines, hashes, false alarms | 5 min |
 | 3. Central server | Sending events safely, retries, keys for each agent | 10 min |
+| 4. Known weaknesses | CVEs, KEV, why a version number is only a clue | 10 min |
 
-**Coming next:** 4. checking software for known vulnerabilities, 5. AI helper, 6. managing many agents (registering agents and keys already work).
+**Coming next:** 5. AI helper, 6. managing many agents (registering agents and keys already work).
 
 Step-by-step exercises for each lesson: [docs/learning-path.md](docs/learning-path.md).
 Short theory: [docs/concepts.md](docs/concepts.md).
@@ -219,7 +253,7 @@ Yes, on your own machine. These rules are enforced by code and tests:
 2. The fake server never runs anything an attacker sends. Every login is rejected.
 3. Passwords are never saved, only their length.
 4. The file monitor only reads `lab-data/watched` and does not follow shortcuts (symlinks) out of it.
-5. The attack scripts only target `127.0.0.1`. Never point any tool from this repo at a system you do not own.
+5. The attack scripts and the probe only reach `127.0.0.1` (the probe refuses anything else before connecting). Never point any tool from this repo at a system you do not own.
 
 No rule and no AI can guarantee that every attack is caught.
 Details: [docs/security-model.md](docs/security-model.md).
@@ -236,6 +270,7 @@ Details: [docs/security-model.md](docs/security-model.md).
 | `ship failed; will retry` | The API is not running. Start `make run-api`; the agent catches up by itself. |
 | `already registered but ... agent-token is missing` | You deleted `lab-data/agent-token`. Run `make agent-rotate` while `make run-api` runs. |
 | `make api-events` says `Failed to connect` | Start `make run-api` first. |
+| `make probe` shows `unreachable` rows | Start `make run-mock-target` (ports 9022, 9080) and `make run-honeypot` (2222, 8081) first. |
 | SSH says `REMOTE HOST IDENTIFICATION HAS CHANGED` | Normal: the fake server makes a new key on every start. Add `-o UserKnownHostsFile=/dev/null` to your `ssh` command. |
 
 ## All commands
