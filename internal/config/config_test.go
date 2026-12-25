@@ -109,7 +109,7 @@ func TestLoadHoneypot_Defaults(t *testing.T) {
 		t.Fatalf("got %+v", cfg)
 	}
 	if cfg.EventsFile() != "lab-data/events.jsonl" || cfg.WatchedDir() != "lab-data/watched" || cfg.BaselineFile() != "lab-data/baseline.json" ||
-		cfg.TokenFile() != "lab-data/agent-token" || cfg.OffsetFile() != "lab-data/shipped.offset" {
+		cfg.TokenFile() != "lab-data/agent-token" || cfg.OffsetFile() != "lab-data/shipped.offset" || cfg.CanaryFile() != "lab-data/canary.key" {
 		t.Errorf("paths %s %s %s %s %s", cfg.EventsFile(), cfg.WatchedDir(), cfg.BaselineFile(), cfg.TokenFile(), cfg.OffsetFile())
 	}
 }

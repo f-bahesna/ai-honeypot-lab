@@ -113,7 +113,7 @@ func TestAgent_EndToEnd(t *testing.T) {
 	if len(parseEvents(t, string(raw))) != len(evs) {
 		t.Error("file and stdout differ")
 	}
-	for path, want := range map[string]os.FileMode{data: 0o700, filepath.Join(data, "events.jsonl"): 0o600, filepath.Join(data, "baseline.json"): 0o600} {
+	for path, want := range map[string]os.FileMode{data: 0o700, filepath.Join(data, "events.jsonl"): 0o600, filepath.Join(data, "baseline.json"): 0o600, filepath.Join(data, "canary.key"): 0o600} {
 		fi, err := os.Stat(path)
 		if err != nil || fi.Mode().Perm() != want {
 			t.Errorf("%s: mode %v err %v, want %v", path, fi.Mode().Perm(), err, want)
@@ -150,6 +150,10 @@ func TestAgent_StartupFailures(t *testing.T) {
 	eventsIsDir := filepath.Join(t.TempDir(), "lab")
 	_ = os.MkdirAll(filepath.Join(eventsIsDir, "events.jsonl"), 0o700)
 
+	badCanary := filepath.Join(t.TempDir(), "lab")
+	_ = os.MkdirAll(badCanary, 0o700)
+	_ = os.WriteFile(filepath.Join(badCanary, "canary.key"), []byte("short"), 0o600)
+
 	unwritableBase := filepath.Join(t.TempDir(), "lab")
 	_ = os.MkdirAll(filepath.Join(unwritableBase, "baseline.json", "x"), 0o700) // rename onto non-empty dir fails
 
@@ -163,6 +167,7 @@ func TestAgent_StartupFailures(t *testing.T) {
 		{"corrupt baseline", nil, map[string]string{"LAB_DATA_DIR": corrupt}},
 		{"baseline cmd fails", []string{"baseline"}, map[string]string{"LAB_DATA_DIR": unwritableBase}},
 		{"events file is dir", nil, map[string]string{"LAB_DATA_DIR": eventsIsDir}},
+		{"damaged canary key", nil, map[string]string{"LAB_DATA_DIR": badCanary}},
 		{"ssh port in use", nil, map[string]string{"HONEYPOT_SSH_ADDR": busy.Addr().String()}},
 		{"http port in use", nil, map[string]string{"HONEYPOT_SSH_ADDR": "127.0.0.1:0", "HONEYPOT_HTTP_ADDR": busy.Addr().String()}},
 	}

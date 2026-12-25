@@ -26,7 +26,10 @@ const loginPage = `<!doctype html><html><head><title>Admin Login</title></head><
 <button>Sign in</button></form></body></html>`
 
 // HTTP is a fake admin panel. Every request becomes one event.
-type HTTP struct{ Rec *events.Recorder }
+type HTTP struct {
+	Rec    *events.Recorder
+	Canary *Canary // nil: /.env answers 404 like any unknown path
+}
 
 // Handler returns the honeypot handler. It deliberately does not use
 // http.ServeMux, which would clean "../" out of paths before we can see it.
@@ -55,6 +58,14 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 			attrs["indicator_header"], attrs["header_value"] = name, strings.Join(r.Header[name], ", ")
 		}
 	}
+	if h.Canary != nil && r.URL.Path == agentCheckPath && ind.Severity.Rank() < events.SeverityHigh.Rank() {
+		ind = Indicator{Name: events.IndicatorAIBait, Type: events.TypeHoneypotConnection, Severity: events.SeverityHigh}
+	}
+	_, basicPw, _ := r.BasicAuth()
+	if id, ok := h.Canary.Find(query + " " + body + " " + basicPw); ok {
+		ind = Indicator{Name: events.IndicatorCanaryUsed, Type: events.TypeHoneypotAuthAttempt, Severity: events.SeverityCritical}
+		attrs["canary_id"] = id
+	}
 	if ind.Name != "" {
 		attrs["indicator"] = ind.Name
 	}
@@ -80,12 +91,27 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 	if body != "" {
 		attrs["body"] = body
 	}
+	var bait string
+	if h.Canary != nil && r.Method == http.MethodGet && r.URL.Path == "/.env" {
+		var password string
+		password, attrs["canary_id"] = h.Canary.New()
+		bait = envFile(password)
+	}
 	summary := "HTTP " + r.Method + " " + r.URL.Path
 	if ind.Name != "" {
 		summary = ind.Name + ": " + summary
 	}
 	h.Rec.Record(ind.Type, ind.Severity, "honeypot:http", summary, attrs)
 
+	if bait != "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, bait)
+		return
+	}
+	if h.Canary != nil && r.URL.Path == agentCheckPath {
+		_, _ = io.WriteString(w, "ok\n")
+		return
+	}
 	switch r.URL.Path {
 	case "/", "/admin", "/login":
 		writeHTML(w, http.StatusOK, "")

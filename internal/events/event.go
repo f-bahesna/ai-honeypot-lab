@@ -42,6 +42,14 @@ var knownTypes = map[Type]bool{
 	TypeProbeFinding: true,
 }
 
+// IndicatorCanaryUsed is the "indicator" attribute of a request that carries a
+// password from the honeypot's fake /.env. It cannot happen by accident.
+const IndicatorCanaryUsed = "canary_used"
+
+// IndicatorAIBait is the "indicator" attribute of a request to the path that
+// only the note for AI agents in the fake /.env mentions.
+const IndicatorAIBait = "ai_bait_followed"
+
 // Severity is the producer's first guess at impact. The analyzer may raise or
 // lower it later; the original value is kept for audit.
 type Severity string

@@ -9,6 +9,7 @@ Short theory per module. Each bullet is one idea.
 - High-interaction: a real OS the attacker can use. Rich data, but a real compromise you must contain.
 - Value: very few false alarms, early warning, and real attacker input (usernames, commands, tools).
 - Typical flow: scan for open ports, grab the banner, try default credentials, run a download command.
+- Canary (or honeytoken): a fake secret left where a thief will find it. Nobody has a reason to use it, so one use is proof, not a guess.
 - A honeypot does not stop attacks. It tells you they are happening.
 
 ## 2. State change detection
@@ -52,6 +53,7 @@ Short theory per module. Each bullet is one idea.
 - Defenses used here: the model sees facts as JSON data inside tags, has no tools, and its answer must match a fixed JSON schema (structured output).
 - Correlation: joining weak signals into one stronger finding, for example "attack, then a new script 14 s later" on the same machine.
 - A fallback keeps the system useful when the LLM is down, slow or wrong: the rule's own text is shown instead.
+- Prompt injection also works in defense: a harmless note that only an AI agent would obey makes it show itself. The note here only asks for one more request to the honeypot.
 - Human-in-the-loop: the AI recommends, a person decides and acts.
 
 ## 6. Agent management

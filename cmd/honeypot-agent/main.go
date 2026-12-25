@@ -88,6 +88,11 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 		log.Error("host key", "err", err)
 		return 1
 	}
+	canary, err := honeypot.LoadCanary(cfg.CanaryFile())
+	if err != nil {
+		log.Error("canary", "err", err)
+		return 1
+	}
 	sshLn, err := net.Listen("tcp", cfg.SSHAddr)
 	if err != nil {
 		log.Error("listen ssh", "err", err)
@@ -108,8 +113,8 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 	defer cancel()
 	mon := &detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}
 	services := []func() error{
-		func() error { return (&honeypot.SSH{Rec: rec, HostKey: hostKey}).Serve(ctx, sshLn) },
-		func() error { return (&honeypot.HTTP{Rec: rec}).Serve(ctx, httpLn) },
+		func() error { return (&honeypot.SSH{Rec: rec, HostKey: hostKey, Canary: canary}).Serve(ctx, sshLn) },
+		func() error { return (&honeypot.HTTP{Rec: rec, Canary: canary}).Serve(ctx, httpLn) },
 		func() error { return mon.Run(ctx) },
 	}
 	if cfg.APIURL != "" {

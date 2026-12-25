@@ -159,3 +159,23 @@ func waitFor(t *testing.T, cond func() bool) {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+// A password stolen from the fake /.env is recognized on the other service too.
+func TestSSH_CanaryPasswordUsed(t *testing.T) {
+	rec, mem := newRecorder()
+	canary := newCanary(t)
+	pw, id := canary.New()
+	addr, stop := startSSH(t, &SSH{Rec: rec, Canary: canary})
+	_, err := ssh.Dial("tcp", addr, &ssh.ClientConfig{
+		User: "admin", Auth: []ssh.AuthMethod{ssh.Password(pw)}, Timeout: 5 * time.Second,
+		HostKeyCallback: func(_ string, _ net.Addr, _ ssh.PublicKey) error { return nil },
+	})
+	stop()
+	if err == nil {
+		t.Fatal("a canary password must not open anything")
+	}
+	auth := byType(mem.Events(), events.TypeHoneypotAuthAttempt)
+	if len(auth) != 1 || auth[0].Severity != events.SeverityCritical || auth[0].Attributes["indicator"] != events.IndicatorCanaryUsed || auth[0].Attributes["canary_id"] != id {
+		t.Fatalf("events %+v", auth)
+	}
+}

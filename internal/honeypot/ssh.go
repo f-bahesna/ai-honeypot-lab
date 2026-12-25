@@ -26,6 +26,7 @@ var errDenied = errors.New("permission denied")
 // every login. There is no shell: nothing is ever executed.
 type SSH struct {
 	Rec         *events.Recorder
+	Canary      *Canary // recognizes passwords from the fake /.env; may be nil
 	HostKey     ssh.Signer
 	MaxConns    int           // concurrent connections; extra ones are dropped. Default 64.
 	ConnTimeout time.Duration // hard limit per connection. Default 30s.
@@ -49,8 +50,12 @@ func (s *SSH) config() *ssh.ServerConfig {
 			attrs := s.connAttrs(c)
 			attrs["method"] = "password"
 			attrs["password_len"] = strconv.Itoa(len(pw)) // never the password itself
-			s.Rec.Record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:ssh",
-				"SSH password attempt user="+c.User(), attrs)
+			sev, summary := events.SeverityMedium, "SSH password attempt user="+c.User()
+			if id, ok := s.Canary.Find(string(pw)); ok {
+				attrs["indicator"], attrs["canary_id"] = events.IndicatorCanaryUsed, id
+				sev, summary = events.SeverityCritical, events.IndicatorCanaryUsed+": "+summary
+			}
+			s.Rec.Record(events.TypeHoneypotAuthAttempt, sev, "honeypot:ssh", summary, attrs)
 			return nil, errDenied
 		},
 		PublicKeyCallback: func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
