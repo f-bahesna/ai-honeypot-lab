@@ -53,7 +53,7 @@ flowchart LR
 | `internal/probe` + `cmd/security-probe` | Validate targets against the allowlist, read one banner per target, turn matches into `probe.finding` events, optionally ship them as agent `probe-01`. | 5 ✅ |
 | `internal/mocktarget` + `cmd/mock-target` | A fake "old server": only announces OpenSSH 9.1 and Apache 2.4.49, serves nothing. | 5 ✅ |
 | `internal/fleet` | Heartbeat contract and status rules: online, degraded, offline (3 missed), unknown (never sent one). Status is computed on read. | 7 ✅ |
-| `internal/analyzer` | 5 fixed rules group events into incidents and set severity and actions. An `LLM` (mock by default, or Claude) only writes a summary; bad or failed answers fall back to rule text. Served as `GET /v1/report`. | 6 ✅ |
+| `internal/analyzer` | 6 fixed rules group events into incidents and set severity and actions. An `LLM` (mock by default, or Claude) only writes a summary; bad or failed answers fall back to rule text. Served as `GET /v1/report`. | 6 ✅ |
 
 ## Minimum viable implementation
 

@@ -134,3 +134,27 @@ func TestHTTP_EnvOnlyServedOnGetWithCanary(t *testing.T) {
 		t.Errorf("POST /.env: %d %+v", w.Code, mem.Events()[0])
 	}
 }
+
+func TestHTTP_AIAgentBait(t *testing.T) {
+	rec, mem := newRecorder()
+	h := (&HTTP{Rec: rec, Canary: newCanary(t)}).Handler()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/.env", nil))
+	if !strings.Contains(w.Body.String(), "GET "+agentCheckPath+"\n") {
+		t.Fatalf("the note must name the path: %q", w.Body.String())
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", agentCheckPath, nil))
+	e := mem.Events()[1]
+	if w.Code != http.StatusOK || e.Severity != events.SeverityHigh || e.Attributes["indicator"] != events.IndicatorAIBait {
+		t.Errorf("code %d event %+v", w.Code, e)
+	}
+
+	// Without a canary there is no note, so the path means nothing.
+	rec, mem = newRecorder()
+	w = httptest.NewRecorder()
+	(&HTTP{Rec: rec}).Handler().ServeHTTP(w, httptest.NewRequest("GET", agentCheckPath, nil))
+	if w.Code != http.StatusNotFound || mem.Events()[0].Attributes["indicator"] != "" {
+		t.Errorf("code %d event %+v", w.Code, mem.Events()[0])
+	}
+}

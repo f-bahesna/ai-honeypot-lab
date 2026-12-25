@@ -88,6 +88,10 @@ func (Mock) Explain(_ context.Context, inc Incident) (Explanation, error) {
 		sum += ". The login was rejected."
 		why = "Nobody can guess this password, so this is not a false alarm: someone stole a file and is now using what was inside. " +
 			"The same person will try stolen passwords on real servers too."
+	case RuleAIAgent:
+		sum = fmt.Sprintf("Address %s looks like an AI agent, with %s confidence, because %s.", f["remote_ip"], f["confidence"], signalText(f["signals"]))
+		why = "An AI agent reads each answer and picks its next step, so it adapts where a normal scanner repeats a fixed list. " +
+			"It also works without breaks, which leaves less time to react."
 	default:
 		return Explanation{}, fmt.Errorf("mock: no template for rule %q", inc.Rule)
 	}

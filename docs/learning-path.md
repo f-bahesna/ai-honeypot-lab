@@ -174,6 +174,12 @@ sequenceDiagram
 - Database tables and idempotent insert: `internal/store/migrations/001_agents_events.sql`, `internal/store/store.go`
 - Private local Postgres: `scripts/db.sh`
 
+**How sure is `ai_agent_attacker`?**
+A User-Agent alone gives `medium` confidence, because anyone can fake it.
+A followed note, or two signals together, gives `high`.
+Speed alone never starts an incident: ordinary scanners are fast too.
+An AI agent that hides its name and ignores the note is missed.
+
 **Practice:**
 
 ```bash
@@ -298,7 +304,7 @@ flowchart LR
 ```
 
 **Implementation:**
-- The 5 rules and their thresholds: `internal/analyzer/rules.go`
+- The 6 rules (AI agents have their own file, `ai_agent.go`) and their thresholds: `internal/analyzer/rules.go`
 - `LLM` interface, mock text, fallback, report: `internal/analyzer/explain.go`
 - Claude provider (structured output, no tools): `internal/analyzer/anthropic.go`
 - `GET /v1/report?since=6h` (admin token): `internal/api/api.go`
@@ -308,6 +314,7 @@ flowchart LR
 | `honeypot_attacker` | One address hits the honeypot 3+ times, or once with a high indicator | Highest event; at least `high` if it went through 2+ stages (recon, credential, exploit) |
 | `file_tamper` | High-risk file changes on one agent | Highest event |
 | `vulnerable_service` | A probe finding that is `critical` or in KEV | Highest finding |
+| `ai_agent_attacker` | One address names a known AI tool in its User-Agent, or follows the note for AI agents in the fake `/.env` | `high`; `critical` if it also used the canary password |
 | `canary_used` | A login with a password from the fake `/.env`; linked to the address that downloaded it | Always `critical` |
 | `attack_then_change` | An attacker incident and a file tamper on the same agent, the change at most 30 min after the first hit | Always `critical` |
 

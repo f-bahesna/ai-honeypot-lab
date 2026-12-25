@@ -58,6 +58,9 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 			attrs["indicator_header"], attrs["header_value"] = name, strings.Join(r.Header[name], ", ")
 		}
 	}
+	if h.Canary != nil && r.URL.Path == agentCheckPath && ind.Severity.Rank() < events.SeverityHigh.Rank() {
+		ind = Indicator{Name: events.IndicatorAIBait, Type: events.TypeHoneypotConnection, Severity: events.SeverityHigh}
+	}
 	_, basicPw, _ := r.BasicAuth()
 	if id, ok := h.Canary.Find(query + " " + body + " " + basicPw); ok {
 		ind = Indicator{Name: events.IndicatorCanaryUsed, Type: events.TypeHoneypotAuthAttempt, Severity: events.SeverityCritical}
@@ -103,6 +106,10 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 	if bait != "" {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, bait)
+		return
+	}
+	if h.Canary != nil && r.URL.Path == agentCheckPath {
+		_, _ = io.WriteString(w, "ok\n")
 		return
 	}
 	switch r.URL.Path {

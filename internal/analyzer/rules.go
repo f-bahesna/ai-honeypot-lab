@@ -39,6 +39,7 @@ const (
 	RuleVulnerableService = "vulnerable_service"
 	RuleAttackThenChange  = "attack_then_change"
 	RuleCanaryUsed        = "canary_used"
+	RuleAIAgent           = "ai_agent_attacker"
 )
 
 // Thresholds of the rules. Changing them changes what counts as an incident.
@@ -51,7 +52,7 @@ const (
 // rulePriority breaks ties between equally severe incidents: signs of a
 // break-in come before signs of exposure.
 var rulePriority = map[string]int{
-	RuleAttackThenChange: 0, RuleCanaryUsed: 1, RuleFileTamper: 2, RuleHoneypotAttacker: 3, RuleVulnerableService: 4,
+	RuleAttackThenChange: 0, RuleCanaryUsed: 1, RuleAIAgent: 2, RuleFileTamper: 3, RuleHoneypotAttacker: 4, RuleVulnerableService: 5,
 }
 
 // Incident is a group of events a rule decided belong together.
@@ -82,6 +83,7 @@ func Correlate(evs []store.StoredEvent) []Incident {
 	out := append(append(attackers, tamper...), vulnerableServices(sorted)...)
 	out = append(out, attackThenChange(attackers, tamper)...)
 	out = append(out, canaryUsed(sorted)...)
+	out = append(out, aiAgents(sorted)...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if a, b := out[i].Severity.Rank(), out[j].Severity.Rank(); a != b {
 			return a > b
@@ -94,11 +96,10 @@ func Correlate(evs []store.StoredEvent) []Incident {
 	return out
 }
 
-// Rule 1: one remote address that touched the honeypot several times, or
-// once with a high-severity indicator.
-func honeypotAttackers(evs []store.StoredEvent) []Incident {
-	byIP := map[string][]store.StoredEvent{}
-	var order []string
+// groupByAttacker groups honeypot events by agent and remote address.
+// order lists the keys by first event.
+func groupByAttacker(evs []store.StoredEvent) (byIP map[string][]store.StoredEvent, order []string) {
+	byIP = map[string][]store.StoredEvent{}
 	for _, e := range evs {
 		ip := e.Attributes["remote_ip"]
 		if !strings.HasPrefix(string(e.Type), "honeypot.") || ip == "" {
@@ -110,6 +111,13 @@ func honeypotAttackers(evs []store.StoredEvent) []Incident {
 		}
 		byIP[key] = append(byIP[key], e)
 	}
+	return byIP, order
+}
+
+// Rule 1: one remote address that touched the honeypot several times, or
+// once with a high-severity indicator.
+func honeypotAttackers(evs []store.StoredEvent) []Incident {
+	byIP, order := groupByAttacker(evs)
 	var out []Incident
 	for _, key := range order {
 		group := byIP[key]

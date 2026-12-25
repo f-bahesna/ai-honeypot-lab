@@ -99,6 +99,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `path_traversal  ../../etc/passwd` | The attacker tried to climb out of the website folder to read system files. |
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
 | `canary_used` | Someone logged in with the password from our fake `/.env`. That password exists nowhere else, so this is always a real thief: `critical`. |
+| `ai_bait_followed` | A note inside the fake `/.env` asks AI agents to open a special address. Only a program that reads the note and obeys it goes there. |
 | `sql_injection` | The attacker added database commands to a value, for example `id=1' OR '1'='1`. Try it with `make simulate-advanced`. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.

