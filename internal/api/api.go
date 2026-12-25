@@ -9,6 +9,8 @@
 //	GET  /v1/events            admin token             query stored events
 //	GET  /v1/agents            admin token             list agents with their health status
 //	GET  /v1/report            admin token             incidents found by rules, explained by an LLM
+//	GET  /v1/incidents         admin token             stored incidents, ?status=open
+//	POST /v1/incidents/{id}/resolve, /reopen   admin token   record a person's decision
 //	GET  /dashboard/           public page; it asks for the admin token and calls the endpoints above
 //
 // Three kinds of key, three levels of power:
@@ -60,6 +62,9 @@ type Store interface {
 	ListEvents(ctx context.Context, f store.EventFilter) ([]store.StoredEvent, error)
 	ListAgents(ctx context.Context) ([]store.Agent, error)
 	RecordHeartbeat(ctx context.Context, agentID string, hb fleet.Heartbeat) error
+	ListIncidents(ctx context.Context, status store.IncidentStatus, limit int) ([]store.Incident, error)
+	SetIncidentStatus(ctx context.Context, id string, status store.IncidentStatus, note string) (store.Incident, error)
+	ResolvedIncidents(ctx context.Context, ids []string) (map[string]time.Time, error)
 }
 
 // Reporter builds the incident report. *analyzer.Analyzer implements it.
@@ -100,6 +105,9 @@ func NewHandler(cfg Config) http.Handler {
 	mux.HandleFunc("GET /v1/events", s.requireAdmin(s.listEvents))
 	mux.HandleFunc("GET /v1/agents", s.requireAdmin(s.listAgents))
 	mux.HandleFunc("GET /v1/report", s.requireAdmin(s.report))
+	mux.HandleFunc("GET /v1/incidents", s.requireAdmin(s.listIncidents))
+	mux.HandleFunc("POST /v1/incidents/{id}/resolve", s.requireAdmin(s.resolveIncident))
+	mux.HandleFunc("POST /v1/incidents/{id}/reopen", s.requireAdmin(s.reopenIncident))
 	mux.Handle("GET /dashboard/", dashboardHandler())
 	mux.Handle("GET /{$}", http.RedirectHandler("/dashboard/", http.StatusFound))
 	return securityHeaders(mux)
@@ -326,7 +334,25 @@ func (s *server) report(w http.ResponseWriter, r *http.Request) {
 		s.internalError(w, "report events", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.Analyzer.Report(r.Context(), evs, since, now))
+	rep := s.Analyzer.Report(r.Context(), evs, since, now)
+	ids := make([]string, 0, len(rep.Incidents))
+	for _, inc := range rep.Incidents {
+		ids = append(ids, inc.ID)
+	}
+	resolved, err := s.Store.ResolvedIncidents(r.Context(), ids)
+	if err != nil {
+		s.internalError(w, "report incident status", err)
+		return
+	}
+	for i := range rep.Incidents {
+		inc := &rep.Incidents[i]
+		inc.Status = string(store.IncidentOpen)
+		// Newer events than the ones that were resolved: open again.
+		if last, ok := resolved[inc.ID]; ok && !inc.LastSeen.After(last) {
+			inc.Status = string(store.IncidentResolved)
+		}
+	}
+	writeJSON(w, http.StatusOK, rep)
 }
 
 // --- auth helpers ---

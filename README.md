@@ -45,7 +45,7 @@ cd ai-honeypot-lab
 make test
 ```
 
-You should see 15 lines that start with `ok`.
+You should see 18 lines that start with `ok`.
 The first run may print `go: downloading go1.26.0`. That is normal: Go fetches the version this project needs.
 
 **Step 4. Start the trap (terminal 1)**
@@ -241,6 +241,16 @@ An AI that decides could be tricked; an AI that only explains cannot change the 
 **Use the real Claude (optional, costs money):** by default a built-in "mock" writes the sentences, offline and free.
 Run `ant auth login` once (or set `ANTHROPIC_API_KEY`), then start terminal 1 with `LLM_PROVIDER=anthropic make run-api`.
 
+**Keep track of what you handled:** the server checks for incidents every 30 seconds and remembers them.
+
+```bash
+make incidents                                          # status, severity and ID of each one
+make resolve ID=<id from the list> NOTE="my own test"   # done with it
+```
+
+A resolved incident opens again by itself when the same attacker comes back.
+To get a message for every new `critical` incident, set `ALERT_WEBHOOK_URL` in `.env` (for example a Slack webhook) and restart the API.
+
 ## Lesson 6: watch your agents from one screen (5 minutes)
 
 So far each lesson needed several terminals.
@@ -364,7 +374,7 @@ Details: [docs/security-model.md](docs/security-model.md).
 ## All commands
 
 Run `make` to see every command with a one-line description.
-The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make demo`, `make events`, `make report`, `make dashboard`, `make clean` (deletes `lab-data/`, including the lab database).
+The ones you need most: `make test`, `make run-honeypot`, `make simulate`, `make demo`, `make events`, `make report`, `make incidents`, `make dashboard`, `make clean` (deletes `lab-data/`, including the lab database).
 
 Docker (`make up`) is included but not verified yet; use the commands above for now.
 

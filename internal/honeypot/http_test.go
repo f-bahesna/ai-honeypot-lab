@@ -179,3 +179,25 @@ func TestHTTP_ServeReturnsListenerError(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+// Every event names its ATT&CK techniques.
+func TestHTTP_AttackTechniques(t *testing.T) {
+	canary := newCanary(t)
+	pw, _ := canary.New()
+	own := append(Rules{}, DefaultRules()...)
+	for _, tc := range []struct{ method, target, body, want string }{
+		{"GET", "/", "", ""},
+		{"GET", "/.git/config", "", "T1595.003"},
+		{"GET", "/.env", "", "T1595.003,T1552.001"},
+		{"GET", agentCheckPath, "", "T1588.007"},
+		{"POST", "/login", "username=a&password=b", "T1110"},
+		{"POST", "/login", "username=%24%7Bjndi:x&password=b", "T1190,T1110"},
+		{"POST", "/login", "username=a&password=" + pw, "T1078"},
+	} {
+		rec, mem := newRecorder()
+		(&HTTP{Rec: rec, Canary: canary, Rules: own}).Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body)))
+		if got := mem.Events()[0].Attributes["attack"]; got != tc.want {
+			t.Errorf("%s %s: attack=%q want %q", tc.method, tc.target, got, tc.want)
+		}
+	}
+}

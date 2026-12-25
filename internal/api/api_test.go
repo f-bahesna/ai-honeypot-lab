@@ -37,11 +37,13 @@ type fakeStore struct {
 	failWith error
 	beats    map[string]fleet.Heartbeat
 	beatAt   map[string]time.Time
+	incs     map[string]store.Incident
+	failInc  error // only the incident calls fail
 }
 
 func newFake() *fakeStore {
 	return &fakeStore{agents: map[string][]byte{}, events: map[string]events.Event{},
-		beats: map[string]fleet.Heartbeat{}, beatAt: map[string]time.Time{}}
+		beats: map[string]fleet.Heartbeat{}, beatAt: map[string]time.Time{}, incs: map[string]store.Incident{}}
 }
 
 func (f *fakeStore) RegisterAgent(_ context.Context, id, _ string, h []byte, rotate bool) (bool, error) {
@@ -129,6 +131,45 @@ func (f *fakeStore) RecordHeartbeat(_ context.Context, id string, hb fleet.Heart
 	}
 	f.beats[id], f.beatAt[id] = hb, fixed.Add(-10*time.Second)
 	return nil
+}
+
+func (f *fakeStore) ListIncidents(_ context.Context, status store.IncidentStatus, limit int) ([]store.Incident, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.Incident
+	for _, i := range f.incs {
+		if (status == "" || i.Status == status) && len(out) < limit {
+			out = append(out, i)
+		}
+	}
+	return out, f.failInc
+}
+
+func (f *fakeStore) SetIncidentStatus(_ context.Context, id string, status store.IncidentStatus, note string) (store.Incident, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failInc != nil {
+		return store.Incident{}, f.failInc
+	}
+	i, ok := f.incs[id]
+	if !ok {
+		return i, store.ErrNotFound
+	}
+	i.Status, i.ResolutionNote = status, note
+	f.incs[id] = i
+	return i, nil
+}
+
+func (f *fakeStore) ResolvedIncidents(_ context.Context, ids []string) (map[string]time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := map[string]time.Time{}
+	for _, id := range ids {
+		if i, ok := f.incs[id]; ok && i.Status == store.IncidentResolved {
+			out[id] = i.LastSeen
+		}
+	}
+	return out, f.failInc
 }
 
 func newTestHandler(s Store) http.Handler {
@@ -458,6 +499,23 @@ func TestReport(t *testing.T) {
 	if fs.lastF.Limit != MaxReportEvents || !fs.lastF.Since.Equal(fixed.Add(-6*time.Hour)) {
 		t.Errorf("filter %+v", fs.lastF)
 	}
+	// The report shows what a person decided, until newer events arrive.
+	inc := rep.Incidents[0]
+	for _, tc := range []struct {
+		last time.Time
+		want string
+	}{{inc.LastSeen, "resolved"}, {inc.LastSeen.Add(-time.Second), "open"}} {
+		fs.incs[inc.ID] = store.Incident{ID: inc.ID, Status: store.IncidentResolved, LastSeen: tc.last}
+		do(t, h, "GET", "/v1/report", adminTok, "", &rep)
+		if rep.Incidents[0].Status != tc.want {
+			t.Errorf("resolved up to %v: status %q, want %q", tc.last, rep.Incidents[0].Status, tc.want)
+		}
+	}
+	fs.failInc = errors.New("db down")
+	if code := do(t, h, "GET", "/v1/report", adminTok, "", nil); code != 500 {
+		t.Errorf("status lookup fails: %d", code)
+	}
+	fs.failInc = nil
 	do(t, h, "GET", "/v1/report", adminTok, "", &rep)
 	if !rep.Since.Equal(fixed.Add(-DefaultReportWindow)) {
 		t.Errorf("default window: %v", rep.Since)

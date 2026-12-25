@@ -1,0 +1,14 @@
+# Your own attack signatures. Copy this file, edit it, and start the honeypot with
+#
+#   HONEYPOT_RULES=examples/custom-rules.yaml make run-honeypot
+#
+# These rules are checked before the built-in ones, which stay active.
+# The fields are explained in internal/honeypot/rules.yaml.
+rules:
+  - name: shellshock
+    description: Bash bug from 2014 (CVE-2014-6271), usually sent in a header
+    pattern: '\(\)\s*\{\s*:;\s*\}\s*;'
+    type: honeypot.command
+    severity: high
+    attack: [T1059, T1190]
+    headers: true

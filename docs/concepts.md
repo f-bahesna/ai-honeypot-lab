@@ -10,6 +10,8 @@ Short theory per module. Each bullet is one idea.
 - Value: very few false alarms, early warning, and real attacker input (usernames, commands, tools).
 - Typical flow: scan for open ports, grab the banner, try default credentials, run a download command.
 - Canary (or honeytoken): a fake secret left where a thief will find it. Nobody has a reason to use it, so one use is proof, not a guess.
+- Signature: a pattern that names a known attack. Keeping signatures in a data file lets people add one without changing the program; Sigma and CrowdSec do the same.
+- MITRE ATT&CK: a public list of attack techniques with IDs, so different tools and teams can name the same behavior the same way.
 - A honeypot does not stop attacks. It tells you they are happening.
 
 ## 2. State change detection
@@ -54,6 +56,7 @@ Short theory per module. Each bullet is one idea.
 - Correlation: joining weak signals into one stronger finding, for example "attack, then a new script 14 s later" on the same machine.
 - A fallback keeps the system useful when the LLM is down, slow or wrong: the rule's own text is shown instead.
 - Prompt injection also works in defense: a harmless note that only an AI agent would obey makes it show itself. The note here only asks for one more request to the honeypot.
+- Alert fatigue: people stop reading alerts when there are too many. So only new `critical` incidents alert, and each one only once.
 - Human-in-the-loop: the AI recommends, a person decides and acts.
 
 ## 6. Agent management

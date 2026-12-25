@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 export
 
 .DEFAULT_GOAL := help
-.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-advanced simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report dashboard demo up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-advanced simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report incidents resolve reopen dashboard demo up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -94,7 +94,19 @@ intel-update: ## Download the current CISA KEV list to lab-data/kev.json (public
 
 report: ## Incidents found by rules and explained by the AI helper (admin token; SINCE=6h to narrow)
 	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/report?since=$${SINCE:-24h}" \
-	  | jq -r '"\(.incidents | length) incident(s) from \(.events_analyzed) events, explained by \(.provider)\n", (.incidents[] | "[\(.severity | ascii_upcase)] \(.title)\n  What: \(.ai.summary)\n  Why:  \(.ai.why_it_matters)\n  Do:\n\(.recommended_actions | map("    - " + .) | join("\n"))\n  AI status: \(.ai.status)\(if .ai.note then " (" + .ai.note + ")" else "" end), evidence: \(.evidence_event_ids | length) event(s)\n"), .notice'
+	  | jq -r '"\(.incidents | length) incident(s) from \(.events_analyzed) events, explained by \(.provider)\n", (.incidents[] | "[\(.severity | ascii_upcase)] \(.title)\(if .status == "resolved" then " (resolved)" else "" end)\n  What: \(.ai.summary)\n  Why:  \(.ai.why_it_matters)\n\(if .attack_techniques then "  ATT&CK: " + (.attack_techniques | map("\(.id) \(.name // "")") | join(", ")) + "\n" else "" end)  Do:\n\(.recommended_actions | map("    - " + .) | join("\n"))\n  AI status: \(.ai.status)\(if .ai.note then " (" + .ai.note + ")" else "" end), evidence: \(.evidence_event_ids | length) event(s)\n"), .notice'
+
+incidents: ## List stored incidents with their ID and status (STATUS=open or resolved to narrow)
+	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/incidents?status=$${STATUS:-}" \
+	  | jq -r '.incidents[] | [.status, .severity, .id, .title, .resolution_note // ""] | @tsv' | column -t -s "$$(printf '\t')"
+
+resolve: ## Mark incident ID as handled: make resolve ID=canary_used-... NOTE="my own test"
+	@jq -n --arg note "$${NOTE:-}" '{note: $$note}' | curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" -d @- \
+	  "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/incidents/$${ID:?set ID, see make incidents}/resolve" | jq -r '"\(.id): \(.status)"'
+
+reopen: ## Undo make resolve: make reopen ID=canary_used-...
+	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \
+	  "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/incidents/$${ID:?set ID, see make incidents}/reopen" | jq -r '"\(.id): \(.status)"'
 
 agent-rotate: ## Give agent AGENT (default honeypot-01) a new token; the old one stops working
 	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \

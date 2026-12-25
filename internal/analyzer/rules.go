@@ -61,15 +61,45 @@ type Incident struct {
 	Rule        string            `json:"rule"`
 	Title       string            `json:"title"`
 	Severity    events.Severity   `json:"severity"`
+	Status      string            `json:"status,omitempty"` // open or resolved; set by the API, not by a rule
 	FirstSeen   time.Time         `json:"first_seen"`
 	LastSeen    time.Time         `json:"last_seen"`
 	EventCount  int               `json:"event_count"`
 	Facts       map[string]string `json:"facts"`
 	EvidenceIDs []string          `json:"evidence_event_ids"`
 	Actions     []string          `json:"recommended_actions"`
+	Techniques  []Technique       `json:"attack_techniques,omitempty"`
 	AI          *Explanation      `json:"ai,omitempty"`
 
 	times []time.Time // when each event happened, oldest first; used by rule 4
+}
+
+// Technique is a MITRE ATT&CK technique seen in an incident.
+type Technique struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+}
+
+// techniquesOf collects the "attack" attribute of the events. Agents send it,
+// so anything that is not a valid ID is dropped.
+func techniquesOf(evs []store.StoredEvent) []Technique {
+	ids := set()
+	for _, e := range evs {
+		for _, id := range strings.Split(e.Attributes["attack"], ",") {
+			if events.ValidAttackID(id) {
+				ids.add(id)
+			}
+		}
+	}
+	return techniques(ids)
+}
+
+func techniques(ids strset) []Technique {
+	var out []Technique
+	for _, id := range ids.sorted() {
+		out = append(out, Technique{ID: id, Name: events.AttackName(id)})
+	}
+	return out
 }
 
 // Correlate applies every rule to evs (any order) and returns the incidents,
@@ -296,6 +326,7 @@ func attackThenChange(attackers, tamper []Incident) []Incident {
 					"paths": f.Facts["paths"], "gap_seconds": strconv.Itoa(int(gap.Seconds())),
 					"attacker_incident": a.ID, "file_incident": f.ID,
 				},
+				Techniques: a.Techniques,
 				Actions: []string{
 					"Isolate " + a.Facts["agent_id"] + " from the network now.",
 					"Keep a copy of the changed files and logs before cleaning anything.",
@@ -384,7 +415,7 @@ func newIncident(rule, key string, group []store.StoredEvent, sev events.Severit
 	return Incident{
 		ID: incidentID(rule, key), Rule: rule, Title: title, Severity: sev,
 		FirstSeen: group[0].OccurredAt, LastSeen: group[len(group)-1].OccurredAt, EventCount: len(group),
-		Facts: facts, EvidenceIDs: capIDs(ids), Actions: actions, times: times,
+		Facts: facts, EvidenceIDs: capIDs(ids), Actions: actions, Techniques: techniquesOf(group), times: times,
 	}
 }
 

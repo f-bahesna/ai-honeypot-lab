@@ -7,6 +7,7 @@ toolchain go1.26.12
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/jackc/pgx/v5 v5.13.0
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/crypto v0.62.0
 )
 

@@ -59,7 +59,7 @@ flowchart LR
 **Implementation:**
 - Fake SSH (uses `golang.org/x/crypto/ssh` so real clients get as far as sending credentials): `internal/honeypot/ssh.go`
 - Fake HTTP admin panel: `internal/honeypot/http.go`
-- Attack signatures (rule-based): `internal/honeypot/classify.go`
+- Attack signatures: `internal/honeypot/rules.yaml`, loaded and checked by `internal/honeypot/classify.go`
 - Agent wiring: `cmd/honeypot-agent/main.go`
 
 **Practice:**
@@ -92,7 +92,22 @@ Its password is new for every download, so a login that uses it proves the file 
 The code is in `internal/honeypot/canary.go`; the key that signs the passwords is `lab-data/canary.key`.
 Step 4 of `make simulate-advanced` steals and uses one, and `make events` shows `critical  canary_used`.
 
-**Exercise:** `classify_test.go` lists one known false negative (base64-encoded payload) and one known false positive (`q=dog | cat`). Change a rule to fix one of them, run `make test`, and see whether the other cases still pass.
+**Your own rules:** signatures are data, not code.
+`examples/custom-rules.yaml` adds a rule for Shellshock, a Bash bug from 2014:
+
+```bash
+HONEYPOT_RULES=examples/custom-rules.yaml make run-honeypot   # terminal 1
+curl -A '() { :;}; echo hi' http://127.0.0.1:8081/            # terminal 2
+make events                                                   # high  shellshock
+```
+
+Your rules run before the built-in ones, which stay active.
+A mistake in the file, such as an unknown field, stops the start with a message that names the rule.
+
+**ATT&CK IDs:** MITRE ATT&CK is the public list of attack techniques that security teams share.
+Each rule names its techniques, for example `T1190` (Exploit Public-Facing Application), and `make report` shows them per incident.
+
+**Exercise:** `classify_test.go` lists one known false negative (base64-encoded payload) and one known false positive (`q=dog | cat`). Change a rule in `rules.yaml` to fix one of them, run `make test`, and see whether the other cases still pass.
 
 **Key takeaway:** a honeypot has no real users, so every hit is worth recording; keep it low-interaction so recording is all it can ever do.
 
@@ -352,6 +367,18 @@ make report                # header says "explained by anthropic:claude-opus-5-5
 The model gets only the incident's facts, wrapped in `<incident>` tags as JSON.
 The API is asked for JSON with exactly 2 text fields, and the code rejects anything else.
 The model has no tools, so it cannot do anything, only write text.
+
+**Incident status and alerts** (`internal/alert/alert.go`, `internal/store/incidents.go`):
+
+| Situation | What happens |
+|---|---|
+| New incident | Stored as `open`; if `critical`, posted once to `ALERT_WEBHOOK_URL` |
+| `make resolve ID=...` | `resolved`, with your note |
+| Same old events are found again | Stays `resolved` |
+| A newer event of the same attacker | `open` again, `reopen_count` goes up, new alert |
+| The webhook is down | Tried again every 30 s until it works |
+
+Try it without Slack: run `while true; do printf 'HTTP/1.1 204 OK\r\n\r\n' | nc -l 127.0.0.1 9999; done` in a terminal, set `ALERT_WEBHOOK_URL=http://127.0.0.1:9999/` in `.env`, restart the API and run `make simulate-advanced`.
 
 **Exercise:** the defense against prompt injection.
 In `internal/analyzer/analyzer_test.go`, `TestReport_WithAnthropicFallsBackOnInjectionAttempt` sends a model answer that adds `"severity":"info"`.

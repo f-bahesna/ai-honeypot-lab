@@ -217,3 +217,25 @@ func TestLoadAPI_Anthropic(t *testing.T) {
 		t.Fatalf("cfg %+v err %v", cfg, err)
 	}
 }
+
+func TestLoadAPI_Alerts(t *testing.T) {
+	cfg, err := LoadAPI(apiEnv(nil))
+	if err != nil || cfg.AlertWebhookURL != "" || cfg.IncidentInterval != 30*time.Second {
+		t.Fatalf("defaults %+v %v", cfg, err)
+	}
+	for _, u := range []string{"https://hooks.example.com/T0/s3cret", "http://127.0.0.1:9999/hook", "http://localhost/hook"} {
+		if cfg, err := LoadAPI(apiEnv(map[string]string{"ALERT_WEBHOOK_URL": u})); err != nil || cfg.AlertWebhookURL != u {
+			t.Errorf("%s: %v", u, err)
+		}
+	}
+	for _, u := range []string{"http://hooks.example.com/s3cret", "https:///s3cret", "ftp://127.0.0.1/s3cret", "https://user:s3cret@example.com/", "https://%zz/s3cret"} {
+		if _, err := LoadAPI(apiEnv(map[string]string{"ALERT_WEBHOOK_URL": u})); err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: must be refused without echoing it, got %v", u, err)
+		}
+	}
+	for _, d := range []string{"soon", "10ms", "2h"} {
+		if _, err := LoadAPI(apiEnv(map[string]string{"INCIDENT_INTERVAL": d})); err == nil {
+			t.Errorf("interval %s: want error", d)
+		}
+	}
+}

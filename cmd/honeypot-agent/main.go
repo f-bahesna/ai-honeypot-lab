@@ -88,6 +88,11 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 		log.Error("host key", "err", err)
 		return 1
 	}
+	rules, err := honeypot.LoadRules(cfg.RulesFile)
+	if err != nil {
+		log.Error("attack rules", "err", err)
+		return 1
+	}
 	canary, err := honeypot.LoadCanary(cfg.CanaryFile())
 	if err != nil {
 		log.Error("canary", "err", err)
@@ -105,7 +110,7 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 		return 1
 	}
 	log.Info("agent running", "agent_id", cfg.AgentID, "ssh", sshLn.Addr().String(),
-		"http", httpLn.Addr().String(), "watched_dir", cfg.WatchedDir(), "fim_interval", cfg.FIMInterval.String(),
+		"http", httpLn.Addr().String(), "watched_dir", cfg.WatchedDir(), "rules", len(rules), "fim_interval", cfg.FIMInterval.String(),
 		"api", cmp.Or(cfg.APIURL, "offline (API_URL not set)"))
 
 	// If any service fails, stop the others too.
@@ -114,7 +119,7 @@ func start(ctx context.Context, args []string, getenv func(string) string, stdou
 	mon := &detection.Monitor{Dir: cfg.WatchedDir(), Baseline: baseline, Interval: cfg.FIMInterval, Rec: rec}
 	services := []func() error{
 		func() error { return (&honeypot.SSH{Rec: rec, HostKey: hostKey, Canary: canary}).Serve(ctx, sshLn) },
-		func() error { return (&honeypot.HTTP{Rec: rec, Canary: canary}).Serve(ctx, httpLn) },
+		func() error { return (&honeypot.HTTP{Rec: rec, Canary: canary, Rules: rules}).Serve(ctx, httpLn) },
 		func() error { return mon.Run(ctx) },
 	}
 	if cfg.APIURL != "" {
