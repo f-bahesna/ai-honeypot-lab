@@ -168,6 +168,7 @@ func TestAgent_StartupFailures(t *testing.T) {
 		{"baseline cmd fails", []string{"baseline"}, map[string]string{"LAB_DATA_DIR": unwritableBase}},
 		{"events file is dir", nil, map[string]string{"LAB_DATA_DIR": eventsIsDir}},
 		{"damaged canary key", nil, map[string]string{"LAB_DATA_DIR": badCanary}},
+		{"broken rules file", nil, map[string]string{"HONEYPOT_RULES": filepath.Join(corrupt, "baseline.json")}},
 		{"ssh port in use", nil, map[string]string{"HONEYPOT_SSH_ADDR": busy.Addr().String()}},
 		{"http port in use", nil, map[string]string{"HONEYPOT_SSH_ADDR": "127.0.0.1:0", "HONEYPOT_HTTP_ADDR": busy.Addr().String()}},
 	}

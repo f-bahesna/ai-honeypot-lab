@@ -1,0 +1,63 @@
+# Attack signatures of the HTTP honeypot.
+#
+# The first rule that matches wins, so keep the most severe ones on top.
+# Add your own without touching this file: see examples/custom-rules.yaml.
+#
+#   name      what the event says in "indicator"
+#   pattern   Go (RE2) regular expression; upper and lower case are the same
+#   type      honeypot.command (attack code) or honeypot.connection (looking around)
+#   severity  info, low, medium, high or critical
+#   attack    MITRE ATT&CK technique IDs, https://attack.mitre.org/techniques/
+#   headers   true: also check every request header. Normal headers are full of
+#             ";" and quotes, so most rules would raise false alarms there:
+#             "Cookie: a=1; id=5" looks like "; id"
+rules:
+  - name: jndi_lookup
+    description: Log4Shell-style JNDI lookup (CVE-2021-44228)
+    pattern: '\$\{jndi:'
+    type: honeypot.command
+    severity: high
+    attack: [T1190]
+    headers: true
+
+  - name: command_injection
+    description: Shell metacharacter followed by a typical first-stage command
+    pattern: '(;|\||&&|\$\(|`)\s*(wget|curl|sh|bash|nc|chmod|id|uname|busybox|cat)\b'
+    type: honeypot.command
+    severity: high
+    attack: [T1059, T1190]
+
+  - name: command_injection
+    description: Path of a shell
+    pattern: '/bin/(ba)?sh\b'
+    type: honeypot.command
+    severity: high
+    attack: [T1059, T1190]
+
+  - name: sql_injection
+    description: A quote that breaks out of a string, or an always-true comparison
+    pattern: '''\s*(or|and)\s+[''"(\d]|\b(or|and)\s+\d+\s*=\s*\d+|''\s*(;\s*)?--'
+    type: honeypot.command
+    severity: high
+    attack: [T1190]
+
+  - name: sql_injection
+    description: UNION SELECT, DROP TABLE, or a time-delay probe
+    pattern: '\bunion(\s|/\*.*?\*/)+(all\s+)?select\b|;\s*drop\s+table\b|\b(pg_)?sleep\s*\(\s*\d|\bwaitfor\s+delay\b'
+    type: honeypot.command
+    severity: high
+    attack: [T1190]
+
+  - name: path_traversal
+    description: Climbing out of the web folder to read system files
+    pattern: '\.\./|\.\.\\|/etc/passwd|/etc/shadow'
+    type: honeypot.connection
+    severity: high
+    attack: [T1083, T1190]
+
+  - name: sensitive_path
+    description: Files and admin pages that scanners try from a list
+    pattern: '/\.env\b|/\.git/|/\.aws/|/wp-login\.php|/wp-admin|/phpmyadmin|/server-status|/actuator'
+    type: honeypot.connection
+    severity: medium
+    attack: [T1595.003]

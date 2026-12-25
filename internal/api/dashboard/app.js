@@ -98,6 +98,8 @@ function renderReport(rep) {
       el("div", { class: "incident-head" }, badge("sev-" + inc.severity, inc.severity), el("h3", {}, inc.title)),
       ai.summary ? el("p", {}, el("span", { class: "label" }, "What "), ai.summary) : null,
       ai.why_it_matters ? el("p", {}, el("span", { class: "label" }, "Why "), ai.why_it_matters) : null,
+      inc.attack_techniques ? el("p", { class: "techniques" }, el("span", { class: "label" }, "ATT&CK "),
+        ...inc.attack_techniques.map((t) => el("span", { class: "tech", title: t.name || "" }, t.id))) : null,
       el("ul", { class: "actions" }, ...inc.recommended_actions.map((a) => el("li", {}, a))),
       el("p", { class: "muted small" },
         "AI: " + (ai.status || "-") + (ai.note ? " (" + ai.note + ")" : "") +
