@@ -2,6 +2,8 @@ module github.com/f-bahesna/ai-honeypot-lab
 
 go 1.26.0
 
+toolchain go1.26.12
+
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.25.0
 	github.com/jackc/pgx/v5 v5.13.0
