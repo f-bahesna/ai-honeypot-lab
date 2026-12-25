@@ -7,7 +7,7 @@ COMPOSE ?= docker compose
 export
 
 .DEFAULT_GOAL := help
-.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report dashboard demo up down logs psql health clean
+.PHONY: help test test-db cover lint build db-start db-stop db-psql run-api run-honeypot run-honeypot-online baseline simulate simulate-advanced simulate-files events api-events agents agent-rotate run-mock-target probe probe-online intel-update report dashboard demo up down logs psql health clean
 
 help: ## List targets
 	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-20s %s\n", $$1, $$2}'
@@ -52,6 +52,9 @@ run-honeypot-online: .env ## Same as run-honeypot, and send every event to the A
 
 simulate: ## Send fake attacks to the local honeypot
 	./scripts/simulate-attacks.sh
+
+simulate-advanced: ## Send trickier attacks: payloads hidden in the login form, headers and a query
+	./scripts/simulate-advanced.sh
 
 simulate-files: ## Change files in lab-data/watched like an intruder (takes ~40 s)
 	./scripts/simulate-file-changes.sh
