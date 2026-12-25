@@ -95,7 +95,8 @@ function renderReport(rep) {
   $("incidents").replaceChildren(...rep.incidents.map((inc) => {
     const ai = inc.ai || {};
     return el("article", { class: "incident sev-border-" + inc.severity },
-      el("div", { class: "incident-head" }, badge("sev-" + inc.severity, inc.severity), el("h3", {}, inc.title)),
+      el("div", { class: "incident-head" }, badge("sev-" + inc.severity, inc.severity), el("h3", {}, inc.title),
+        inc.status ? badge("inc-" + inc.status, inc.status) : null),
       ai.summary ? el("p", {}, el("span", { class: "label" }, "What "), ai.summary) : null,
       ai.why_it_matters ? el("p", {}, el("span", { class: "label" }, "Why "), ai.why_it_matters) : null,
       inc.attack_techniques ? el("p", { class: "techniques" }, el("span", { class: "label" }, "ATT&CK "),

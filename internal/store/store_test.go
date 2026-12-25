@@ -50,7 +50,7 @@ func TestOpen_MigrationsRunOnce(t *testing.T) {
 	}
 	p2.Close()
 	var n int
-	if err := p.pool.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 2 {
+	if err := p.pool.QueryRow(context.Background(), `SELECT count(*) FROM schema_migrations`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("migrations recorded = %d, err %v", n, err)
 	}
 }

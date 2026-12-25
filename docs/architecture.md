@@ -53,6 +53,7 @@ flowchart LR
 | `internal/probe` + `cmd/security-probe` | Validate targets against the allowlist, read one banner per target, turn matches into `probe.finding` events, optionally ship them as agent `probe-01`. | 5 ✅ |
 | `internal/mocktarget` + `cmd/mock-target` | A fake "old server": only announces OpenSSH 9.1 and Apache 2.4.49, serves nothing. | 5 ✅ |
 | `internal/fleet` | Heartbeat contract and status rules: online, degraded, offline (3 missed), unknown (never sent one). Status is computed on read. | 7 ✅ |
+| `internal/alert` | Every 30 s: runs the rules, stores incidents, posts new `critical` ones to a webhook. No LLM. | 12 ✅ |
 | `internal/analyzer` | 6 fixed rules group events into incidents and set severity and actions. An `LLM` (mock by default, or Claude) only writes a summary; bad or failed answers fall back to rule text. Served as `GET /v1/report`. | 6 ✅ |
 
 ## Minimum viable implementation
@@ -94,4 +95,6 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 | Dashboard | 3 static files served by the API, plain JS, same admin token | A frontend framework and build step: much more code to secure for 3 tables. |
 | AI | Rules decide, LLM explains | LLM decides: not repeatable and can be steered by attacker text inside events (prompt injection). |
 | Attack signatures | Own small YAML format, embedded, extended with `HONEYPOT_RULES` | Full Sigma support: made for log searches in a SIEM, needs field mappings and a condition language this lab does not use. |
+| Incident status | Stored per incident; opens again when an event newer than the resolved ones arrives | Status only in the report: forgotten on the next run. Resolved forever: the same attacker coming back would be silent. |
+| Alert delivery | At least once: send, then mark as sent | Mark first: a crash in between loses the alert. With two API instances the same alert can arrive twice. |
 | Dependencies | Go standard library, a Postgres driver, a YAML parser, `x/crypto` for SSH, the Anthropic SDK | Web framework / ORM: nothing in this lab needs them. |

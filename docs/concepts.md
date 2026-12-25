@@ -56,6 +56,7 @@ Short theory per module. Each bullet is one idea.
 - Correlation: joining weak signals into one stronger finding, for example "attack, then a new script 14 s later" on the same machine.
 - A fallback keeps the system useful when the LLM is down, slow or wrong: the rule's own text is shown instead.
 - Prompt injection also works in defense: a harmless note that only an AI agent would obey makes it show itself. The note here only asks for one more request to the honeypot.
+- Alert fatigue: people stop reading alerts when there are too many. So only new `critical` incidents alert, and each one only once.
 - Human-in-the-loop: the AI recommends, a person decides and acts.
 
 ## 6. Agent management

@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/f-bahesna/ai-honeypot-lab/internal/alert"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/analyzer"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/api"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/config"
@@ -61,6 +62,12 @@ func start(ctx context.Context, args []string, getenv func(string) string, log *
 		log.Error("listen", "err", err)
 		return 1
 	}
+	monCtx, stopMon := context.WithCancel(ctx)
+	monDone := make(chan struct{})
+	mon := &alert.Monitor{Store: db, WebhookURL: cfg.AlertWebhookURL, Interval: cfg.IncidentInterval, Now: time.Now, Log: log}
+	go func() { defer close(monDone); mon.Run(monCtx) }()
+	defer func() { stopMon(); <-monDone }() // before db.Close
+	log.Info("incident monitor", "interval", cfg.IncidentInterval.String(), "alerts", cfg.AlertWebhookURL != "")
 	h := api.NewHandler(api.Config{
 		Store: db, Analyzer: &analyzer.Analyzer{LLM: llm},
 		AdminToken: cfg.AdminToken, EnrollToken: cfg.EnrollToken, Now: time.Now, Log: log,

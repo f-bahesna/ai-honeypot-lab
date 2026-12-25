@@ -61,6 +61,7 @@ type Incident struct {
 	Rule        string            `json:"rule"`
 	Title       string            `json:"title"`
 	Severity    events.Severity   `json:"severity"`
+	Status      string            `json:"status,omitempty"` // open or resolved; set by the API, not by a rule
 	FirstSeen   time.Time         `json:"first_seen"`
 	LastSeen    time.Time         `json:"last_seen"`
 	EventCount  int               `json:"event_count"`

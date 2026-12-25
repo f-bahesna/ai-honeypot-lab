@@ -49,6 +49,7 @@ services:
       DATABASE_URL: postgres://${POSTGRES_USER:-lab}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-honeypot_lab}?sslmode=disable
       API_ADMIN_TOKEN: ${API_ADMIN_TOKEN:?run make .env}
       AGENT_ENROLL_TOKEN: ${AGENT_ENROLL_TOKEN:?run make .env}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     networks: [backend, edge]

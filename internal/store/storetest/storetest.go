@@ -25,7 +25,7 @@ func URL(t testing.TB) string {
 		t.Fatalf("test database: %v (start it with: make db-start)", err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, `DROP TABLE IF EXISTS events, agents, schema_migrations`); err != nil {
+	if _, err := conn.Exec(ctx, `DROP TABLE IF EXISTS events, agents, incidents, schema_migrations`); err != nil {
 		t.Fatalf("reset test database: %v", err)
 	}
 	return url

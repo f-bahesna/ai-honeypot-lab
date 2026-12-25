@@ -14,6 +14,7 @@ import (
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/api"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
+	"github.com/f-bahesna/ai-honeypot-lab/internal/store"
 	"github.com/f-bahesna/ai-honeypot-lab/internal/store/storetest"
 )
 
@@ -136,6 +137,7 @@ func TestStart_ServesWithDatabase(t *testing.T) {
 	ln.Close()
 	vals := map[string]string{
 		"API_ADDR": addr, "API_ADMIN_TOKEN": "admin-0123456789abcdef0123", "AGENT_ENROLL_TOKEN": "enroll-0123456789abcdef012",
+		"INCIDENT_INTERVAL": "1s",
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -168,7 +170,8 @@ func TestStart_ServesWithDatabase(t *testing.T) {
 		t.Fatalf("register %d", code)
 	}
 	e := events.Event{ID: events.NewID(), AgentID: "hp-01", Type: events.TypeHoneypotAuthAttempt, Severity: events.SeverityMedium,
-		Source: "honeypot:ssh", OccurredAt: time.Now(), Summary: "ssh login root"}
+		Source: "honeypot:ssh", OccurredAt: time.Now(), Summary: "ssh login root",
+		Attributes: map[string]string{"remote_ip": "192.0.2.1", "indicator": "canary_used", "canary_id": "aaaaaaaa"}}
 	body, _ := json.Marshal(map[string]any{"events": []events.Event{e}})
 	for i, want := range []int{1, 0} {
 		var res struct{ Accepted int }
@@ -187,6 +190,18 @@ func TestStart_ServesWithDatabase(t *testing.T) {
 	}
 	if code := call("GET", "/v1/report", vals["API_ADMIN_TOKEN"], "", &rep); code != 200 || rep.Provider != "mock" {
 		t.Fatalf("report %d %+v", code, rep)
+	}
+
+	// The background check stores the incident without anyone asking.
+	var incs struct{ Incidents []store.Incident }
+	for deadline := time.Now().Add(10 * time.Second); len(incs.Incidents) == 0; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no stored incident")
+		}
+		call("GET", "/v1/incidents?status=open", vals["API_ADMIN_TOKEN"], "", &incs)
+	}
+	if incs.Incidents[0].Rule != "canary_used" {
+		t.Errorf("incidents %+v", incs)
 	}
 
 	cancel()

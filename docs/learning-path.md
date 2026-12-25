@@ -368,6 +368,18 @@ The model gets only the incident's facts, wrapped in `<incident>` tags as JSON.
 The API is asked for JSON with exactly 2 text fields, and the code rejects anything else.
 The model has no tools, so it cannot do anything, only write text.
 
+**Incident status and alerts** (`internal/alert/alert.go`, `internal/store/incidents.go`):
+
+| Situation | What happens |
+|---|---|
+| New incident | Stored as `open`; if `critical`, posted once to `ALERT_WEBHOOK_URL` |
+| `make resolve ID=...` | `resolved`, with your note |
+| Same old events are found again | Stays `resolved` |
+| A newer event of the same attacker | `open` again, `reopen_count` goes up, new alert |
+| The webhook is down | Tried again every 30 s until it works |
+
+Try it without Slack: run `while true; do printf 'HTTP/1.1 204 OK\r\n\r\n' | nc -l 127.0.0.1 9999; done` in a terminal, set `ALERT_WEBHOOK_URL=http://127.0.0.1:9999/` in `.env`, restart the API and run `make simulate-advanced`.
+
 **Exercise:** the defense against prompt injection.
 In `internal/analyzer/analyzer_test.go`, `TestReport_WithAnthropicFallsBackOnInjectionAttempt` sends a model answer that adds `"severity":"info"`.
 Run `go test ./internal/analyzer -run Injection -v`: the incident stays `critical`, and its AI status is `fallback`.

@@ -36,6 +36,10 @@ type API struct {
 	// or anthropic (Claude; credentials from ANTHROPIC_API_KEY or `ant auth login`).
 	LLMProvider string
 	LLMModel    string
+	// AlertWebhookURL receives new critical incidents. Empty: no alerts.
+	AlertWebhookURL string
+	// IncidentInterval is how often the rules run to update the incident list.
+	IncidentInterval time.Duration
 }
 
 // LoadAPI reads API settings. getenv is injected so tests need no real env.
@@ -71,7 +75,29 @@ func LoadAPI(getenv func(string) string) (API, error) {
 	if cfg.AdminToken == cfg.EnrollToken {
 		return API{}, fmt.Errorf("API_ADMIN_TOKEN and AGENT_ENROLL_TOKEN must differ: agents must never hold the admin key")
 	}
+	if cfg.AlertWebhookURL, err = checkWebhook(getenv("ALERT_WEBHOOK_URL")); err != nil {
+		return API{}, err
+	}
+	every, err := time.ParseDuration(envOr(getenv, "INCIDENT_INTERVAL", "30s"))
+	if err != nil || every < time.Second || every > time.Hour {
+		return API{}, fmt.Errorf("INCIDENT_INTERVAL %q: a duration between 1s and 1h", getenv("INCIDENT_INTERVAL"))
+	}
+	cfg.IncidentInterval = every
 	return cfg, nil
+}
+
+// checkWebhook accepts https anywhere and plain http only on this machine.
+// Errors never show the URL: anyone who knows it can post to it.
+func checkWebhook(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && IsLoopbackHost(u.Hostname()))) {
+		return "", fmt.Errorf("ALERT_WEBHOOK_URL: use https://host/path, or http:// on 127.0.0.1 only (value not shown)")
+	}
+	return raw, nil
 }
 
 func checkToken(name, tok string) error {
