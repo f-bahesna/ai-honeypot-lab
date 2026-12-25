@@ -5,6 +5,8 @@
 **First action:** run `make test`.
 If it prints `ok` lines, you are ready for the 10-minute quick start below.
 
+[![CI](https://github.com/f-bahesna/ai-honeypot-lab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/f-bahesna/ai-honeypot-lab/actions/workflows/ci.yml)
+
 ## What is this?
 
 - A **honeypot** is a fake server.
