@@ -37,7 +37,7 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxHTTPBody)
 
 	ip, port := splitAddr(r.RemoteAddr)
-	query, _ := url.QueryUnescape(r.URL.RawQuery)
+	query := decode(r.URL.RawQuery)
 	attrs := map[string]string{
 		"service": "http", "remote_ip": ip, "remote_port": port,
 		"method": r.Method, "path": r.URL.Path, "user_agent": r.UserAgent(),
@@ -46,32 +46,42 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 		attrs["query"] = query
 	}
 
+	raw, _ := io.ReadAll(r.Body)
+	body := decode(string(raw))
+	ind := Classify(r.URL.Path + "?" + query + " " + body + " " + r.UserAgent())
+	if ind.Name == "" {
+		if hdr, name := ClassifyHeaders(r.Header); hdr.Name != "" {
+			ind = hdr
+			attrs["indicator_header"], attrs["header_value"] = name, strings.Join(r.Header[name], ", ")
+		}
+	}
+	if ind.Name != "" {
+		attrs["indicator"] = ind.Name
+	}
+
 	if r.Method == http.MethodPost && r.URL.Path == "/login" {
-		_ = r.ParseForm()
-		user := r.PostForm.Get("username")
-		// Never store the password itself: a real person who typed the wrong
-		// host would leak a real credential into our logs. Length is enough
-		// to spot empty or dictionary-style attempts.
+		form, _ := url.ParseQuery(string(raw)) // keeps the pairs it can read
+		user := form.Get("username")
 		attrs["username"] = user
-		attrs["password_len"] = strconv.Itoa(len(r.PostForm.Get("password")))
-		h.Rec.Record(events.TypeHoneypotAuthAttempt, events.SeverityMedium, "honeypot:http",
-			"HTTP login attempt user="+user, attrs)
+		attrs["password_len"] = strconv.Itoa(len(form.Get("password")))
+		// The body is classified but never recorded: it holds the password.
+		sev, summary := events.SeverityMedium, "HTTP login attempt user="+user
+		if ind.Name != "" {
+			summary = ind.Name + ": " + summary
+			if ind.Severity.Rank() > sev.Rank() {
+				sev = ind.Severity
+			}
+		}
+		h.Rec.Record(events.TypeHoneypotAuthAttempt, sev, "honeypot:http", summary, attrs)
 		writeHTML(w, http.StatusUnauthorized, `<p>Invalid username or password.</p>`)
 		return
 	}
 
-	body, _ := io.ReadAll(r.Body)
-	if len(body) > 0 {
-		decoded, err := url.QueryUnescape(string(body))
-		if err != nil {
-			decoded = string(body)
-		}
-		attrs["body"] = decoded
+	if body != "" {
+		attrs["body"] = body
 	}
-	ind := Classify(r.URL.Path + "?" + query + " " + attrs["body"] + " " + r.UserAgent())
 	summary := "HTTP " + r.Method + " " + r.URL.Path
 	if ind.Name != "" {
-		attrs["indicator"] = ind.Name
 		summary = ind.Name + ": " + summary
 	}
 	h.Rec.Record(ind.Type, ind.Severity, "honeypot:http", summary, attrs)
@@ -82,6 +92,15 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "Not Found", http.StatusNotFound)
 	}
+}
+
+// decode URL-decodes s. Broken encoding must not hide a payload, so text that
+// cannot be decoded is used as it is.
+func decode(s string) string {
+	if d, err := url.QueryUnescape(s); err == nil {
+		return d
+	}
+	return s
 }
 
 func writeHTML(w http.ResponseWriter, status int, msg string) {

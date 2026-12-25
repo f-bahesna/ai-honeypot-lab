@@ -98,6 +98,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `command_injection` | The attacker hid a command (`wget ...`) in a web address, hoping the server would run it. Ours never runs anything. |
 | `path_traversal  ../../etc/passwd` | The attacker tried to climb out of the website folder to read system files. |
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
+| `sql_injection` | The attacker added database commands to a value, for example `id=1' OR '1'='1`. Try it with `make simulate-advanced`. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.
 Fixed rules make that guess, so it can be wrong in both directions (see "9 words you need" below).

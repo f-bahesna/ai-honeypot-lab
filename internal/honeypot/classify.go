@@ -1,7 +1,9 @@
 package honeypot
 
 import (
+	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/f-bahesna/ai-honeypot-lab/internal/events"
@@ -29,6 +31,9 @@ var rules = []struct {
 	// Shell metacharacter followed by a typical first-stage command.
 	{"command_injection", regexp.MustCompile("(;|\\||&&|\\$\\(|`)\\s*(wget|curl|sh|bash|nc|chmod|id|uname|busybox|cat)\\b"), events.TypeHoneypotCommand, events.SeverityHigh},
 	{"command_injection", regexp.MustCompile(`/bin/(ba)?sh\b`), events.TypeHoneypotCommand, events.SeverityHigh},
+	// SQL injection: a quote that breaks out of a string, an always-true
+	// comparison, UNION SELECT, DROP TABLE, or a time-delay probe.
+	{"sql_injection", regexp.MustCompile(`'\s*(or|and)\s+['"(\d]|\b(or|and)\s+\d+\s*=\s*\d+|'\s*(;\s*)?--|\bunion(\s|/\*.*?\*/)+(all\s+)?select\b|;\s*drop\s+table\b|\b(pg_)?sleep\s*\(\s*\d|\bwaitfor\s+delay\b`), events.TypeHoneypotCommand, events.SeverityHigh},
 	{"path_traversal", regexp.MustCompile(`\.\./|\.\.\\|/etc/passwd|/etc/shadow`), events.TypeHoneypotConnection, events.SeverityHigh},
 	{"sensitive_path", regexp.MustCompile(`/\.env\b|/\.git/|/\.aws/|/wp-login\.php|/wp-admin|/phpmyadmin|/server-status|/actuator`), events.TypeHoneypotConnection, events.SeverityMedium},
 }
@@ -43,4 +48,25 @@ func Classify(text string) Indicator {
 		}
 	}
 	return Indicator{Type: events.TypeHoneypotConnection, Severity: events.SeverityLow}
+}
+
+// ClassifyHeaders looks for a JNDI lookup in any header value and returns the
+// name of the first matching header (in alphabetical order).
+//
+// Only that rule runs here. Normal headers are full of ";" and quotes, so the
+// others would raise false alarms: "Cookie: a=1; id=5" looks like "; id".
+func ClassifyHeaders(h http.Header) (Indicator, string) {
+	names := make([]string, 0, len(h))
+	for name := range h {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		for _, v := range h[name] {
+			if ind := Classify(v); ind.Name == "jndi_lookup" {
+				return ind, name
+			}
+		}
+	}
+	return Indicator{}, ""
 }

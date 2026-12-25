@@ -77,6 +77,16 @@ make events
 - `make events` shows 8 rows, for example `honeypot.command  high  command_injection`.
 - After the manual SSH try, new `honeypot.auth_attempt` rows show `user=root` and a `password_len`, never the password.
 
+**Where the rules look:** the path, query, body and User-Agent get every rule.
+The login form gets them too, but its body is never recorded, because it holds the password.
+Other headers get only the `jndi_lookup` rule, because normal headers look like attacks to the others: `Cookie: a=1; id=5` contains `; id`.
+
+```bash
+make simulate-advanced   # Log4Shell in a user name and in X-Api-Version, then SQL injection
+```
+
+`make events` then shows 3 new `high` rows: `jndi_lookup` twice and `sql_injection` once.
+
 **Exercise:** `classify_test.go` lists one known false negative (base64-encoded payload) and one known false positive (`q=dog | cat`). Change a rule to fix one of them, run `make test`, and see whether the other cases still pass.
 
 **Key takeaway:** a honeypot has no real users, so every hit is worth recording; keep it low-interaction so recording is all it can ever do.
