@@ -105,6 +105,7 @@ func (h Honeypot) EventsFile() string   { return filepath.Join(h.DataDir, "event
 func (h Honeypot) WatchedDir() string   { return filepath.Join(h.DataDir, "watched") }
 func (h Honeypot) BaselineFile() string { return filepath.Join(h.DataDir, "baseline.json") }
 func (h Honeypot) TokenFile() string    { return filepath.Join(h.DataDir, "agent-token") }
+func (h Honeypot) CanaryFile() string   { return filepath.Join(h.DataDir, "canary.key") }
 func (h Honeypot) OffsetFile() string   { return filepath.Join(h.DataDir, "shipped.offset") }
 
 // LoadHoneypot reads honeypot agent settings.

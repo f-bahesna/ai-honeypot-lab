@@ -64,7 +64,7 @@ make simulate
 You should see 8 numbered lines, for example:
 
 ```text
-1. Probe for secrets (/.env)      404
+1. Probe for secrets (/.env)      200
 3. Default credentials            401
 8. SSH login (no credentials)     root@127.0.0.1: Permission denied (password,publickey).
 ```
@@ -98,6 +98,7 @@ This shows 5 of the 8 lines. Columns: time, event type, severity, attack name, s
 | `command_injection` | The attacker hid a command (`wget ...`) in a web address, hoping the server would run it. Ours never runs anything. |
 | `path_traversal  ../../etc/passwd` | The attacker tried to climb out of the website folder to read system files. |
 | `jndi_lookup` | A trick from the famous Log4Shell bug (2021), sent in a browser header. |
+| `canary_used` | Someone logged in with the password from our fake `/.env`. That password exists nowhere else, so this is always a real thief: `critical`. |
 | `sql_injection` | The attacker added database commands to a value, for example `id=1' OR '1'='1`. Try it with `make simulate-advanced`. |
 
 `low`, `medium` and `high` are a first guess at how bad it is.
@@ -334,7 +335,7 @@ Yes, on your own machine. These rules are enforced by code and tests:
 
 1. Everything, including the database, listens on `127.0.0.1` only, so other computers cannot reach it. The programs refuse to start otherwise.
 2. The fake server never runs anything an attacker sends. Every login is rejected.
-3. Passwords are never saved, only their length.
+3. Passwords are never saved, only their length. The password in the fake `/.env` is made up by the lab and opens nothing.
 4. The file monitor only reads `lab-data/watched` and does not follow shortcuts (symlinks) out of it.
 5. The attack scripts and the probe only reach `127.0.0.1` (the probe refuses anything else before connecting). Never point any tool from this repo at a system you do not own.
 6. The AI helper cannot do anything, only write text, and is offline (mock) unless you turn on Claude.

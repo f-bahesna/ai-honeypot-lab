@@ -73,7 +73,7 @@ make events
 ```
 
 **Expected result:**
-- `make simulate` prints 8 lines; HTTP probes get 404/401/200, SSH says `Permission denied`.
+- `make simulate` prints 8 lines; HTTP probes get 200/404/401, SSH says `Permission denied`.
 - `make events` shows 8 rows, for example `honeypot.command  high  command_injection`.
 - After the manual SSH try, new `honeypot.auth_attempt` rows show `user=root` and a `password_len`, never the password.
 
@@ -86,6 +86,11 @@ make simulate-advanced   # Log4Shell in a user name and in X-Api-Version, then S
 ```
 
 `make events` then shows 3 new `high` rows: `jndi_lookup` twice and `sql_injection` once.
+
+**The canary password:** `GET /.env` answers with a fake settings file.
+Its password is new for every download, so a login that uses it proves the file was stolen and used.
+The code is in `internal/honeypot/canary.go`; the key that signs the passwords is `lab-data/canary.key`.
+Step 4 of `make simulate-advanced` steals and uses one, and `make events` shows `critical  canary_used`.
 
 **Exercise:** `classify_test.go` lists one known false negative (base64-encoded payload) and one known false positive (`q=dog | cat`). Change a rule to fix one of them, run `make test`, and see whether the other cases still pass.
 
@@ -293,7 +298,7 @@ flowchart LR
 ```
 
 **Implementation:**
-- The 4 rules and their thresholds: `internal/analyzer/rules.go`
+- The 5 rules and their thresholds: `internal/analyzer/rules.go`
 - `LLM` interface, mock text, fallback, report: `internal/analyzer/explain.go`
 - Claude provider (structured output, no tools): `internal/analyzer/anthropic.go`
 - `GET /v1/report?since=6h` (admin token): `internal/api/api.go`
@@ -303,6 +308,7 @@ flowchart LR
 | `honeypot_attacker` | One address hits the honeypot 3+ times, or once with a high indicator | Highest event; at least `high` if it went through 2+ stages (recon, credential, exploit) |
 | `file_tamper` | High-risk file changes on one agent | Highest event |
 | `vulnerable_service` | A probe finding that is `critical` or in KEV | Highest finding |
+| `canary_used` | A login with a password from the fake `/.env`; linked to the address that downloaded it | Always `critical` |
 | `attack_then_change` | An attacker incident and a file tamper on the same agent, the change at most 30 min after the first hit | Always `critical` |
 
 **Practice:**

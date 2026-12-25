@@ -386,3 +386,37 @@ func TestReport_WithAnthropicFallsBackOnInjectionAttempt(t *testing.T) {
 		t.Fatalf("%+v / %+v", top.Severity, top.AI)
 	}
 }
+
+func canaryEvents() []store.StoredEvent {
+	return []store.StoredEvent{
+		hp(events.TypeHoneypotConnection, events.SeverityMedium, 0, "192.0.2.1", "indicator", "sensitive_path", "canary_id", "aaaaaaaa"),
+		hp(events.TypeHoneypotConnection, events.SeverityMedium, time.Second, "192.0.2.9", "indicator", "sensitive_path", "canary_id", "bbbbbbbb"), // taken, never used
+		hp(events.TypeHoneypotAuthAttempt, events.SeverityCritical, time.Hour, "198.51.100.7", "indicator", "canary_used", "canary_id", "aaaaaaaa"),
+	}
+}
+
+func TestCorrelate_CanaryUsed(t *testing.T) {
+	var got []Incident
+	for _, inc := range Correlate(canaryEvents()) {
+		if inc.Rule == RuleCanaryUsed {
+			got = append(got, inc)
+		}
+	}
+	if len(got) != 1 {
+		t.Fatalf("want 1 incident, a file that was only downloaded is not one: %+v", got)
+	}
+	f := got[0].Facts
+	if got[0].Severity != events.SeverityCritical || got[0].EventCount != 2 || f["taken_by"] != "192.0.2.1" || f["used_by"] != "198.51.100.7" {
+		t.Errorf("incident %+v", got[0])
+	}
+	ex, err := Mock{}.Explain(context.Background(), got[0])
+	if err != nil || !strings.Contains(ex.Summary, "downloaded by 192.0.2.1") {
+		t.Errorf("explanation %+v %v", ex, err)
+	}
+	// The download is older than the report window: still an incident.
+	late := byRule(Correlate(canaryEvents()[2:]))[RuleCanaryUsed]
+	ex, _ = Mock{}.Explain(context.Background(), late)
+	if late.Facts["taken_by"] != "" || strings.Contains(ex.Summary, "downloaded") {
+		t.Errorf("late %+v %q", late.Facts, ex.Summary)
+	}
+}

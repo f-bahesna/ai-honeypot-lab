@@ -38,6 +38,7 @@ const (
 	RuleFileTamper        = "file_tamper"
 	RuleVulnerableService = "vulnerable_service"
 	RuleAttackThenChange  = "attack_then_change"
+	RuleCanaryUsed        = "canary_used"
 )
 
 // Thresholds of the rules. Changing them changes what counts as an incident.
@@ -50,7 +51,7 @@ const (
 // rulePriority breaks ties between equally severe incidents: signs of a
 // break-in come before signs of exposure.
 var rulePriority = map[string]int{
-	RuleAttackThenChange: 0, RuleFileTamper: 1, RuleHoneypotAttacker: 2, RuleVulnerableService: 3,
+	RuleAttackThenChange: 0, RuleCanaryUsed: 1, RuleFileTamper: 2, RuleHoneypotAttacker: 3, RuleVulnerableService: 4,
 }
 
 // Incident is a group of events a rule decided belong together.
@@ -80,6 +81,7 @@ func Correlate(evs []store.StoredEvent) []Incident {
 	tamper := fileTamper(sorted)
 	out := append(append(attackers, tamper...), vulnerableServices(sorted)...)
 	out = append(out, attackThenChange(attackers, tamper)...)
+	out = append(out, canaryUsed(sorted)...)
 	sort.SliceStable(out, func(i, j int) bool {
 		if a, b := out[i].Severity.Rank(), out[j].Severity.Rank(); a != b {
 			return a > b
@@ -299,6 +301,51 @@ func attackThenChange(attackers, tamper []Incident) []Incident {
 	return out
 }
 
+// Rule 5: a password from the fake /.env was used. The canary ID links the
+// address that downloaded the file to the address that used the password,
+// even when they differ.
+func canaryUsed(evs []store.StoredEvent) []Incident {
+	byID := map[string][]store.StoredEvent{}
+	used := set()
+	for _, e := range evs {
+		id := e.Attributes["canary_id"]
+		if id == "" {
+			continue
+		}
+		key := e.AgentID + "|" + id
+		byID[key] = append(byID[key], e)
+		if e.Attributes["indicator"] == events.IndicatorCanaryUsed {
+			used.add(key)
+		}
+	}
+	var out []Incident
+	for _, key := range used.sorted() {
+		group := byID[key]
+		takenBy, usedBy, services := set(), set(), set()
+		for _, e := range group {
+			if e.Attributes["indicator"] == events.IndicatorCanaryUsed {
+				usedBy.add(e.Attributes["remote_ip"])
+				services.add(e.Attributes["service"])
+			} else {
+				takenBy.add(e.Attributes["remote_ip"])
+			}
+		}
+		agent := group[0].AgentID
+		out = append(out, newIncident(RuleCanaryUsed, key, group, events.SeverityCritical,
+			fmt.Sprintf("Stolen canary password used on %s by %s", agent, usedBy.join(", ")),
+			map[string]string{
+				"agent_id": agent, "canary_id": group[0].Attributes["canary_id"],
+				"taken_by": takenBy.join(","), "used_by": usedBy.join(","), "services": services.join(","),
+			},
+			[]string{
+				"Treat " + usedBy.join(", ") + " as an active attacker: search every real server's logs for it.",
+				"Block the address at the firewall if it is external.",
+				"Check that no real /.env file is reachable from the web on your own servers.",
+			}))
+	}
+	return out
+}
+
 // firstChangeAfterAttack finds the first change that comes at most
 // AttackChangeGap after an attack event, and that attack event.
 func firstChangeAfterAttack(attacks, changes []time.Time) (attackAt, changeAt time.Time, ok bool) {
@@ -376,11 +423,13 @@ func (s strset) add(v string) {
 
 func (s strset) len() int { return len(s) }
 
-func (s strset) join(sep string) string {
+func (s strset) sorted() []string {
 	keys := make([]string, 0, len(s))
 	for k := range s {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	return strings.Join(keys, sep)
+	return keys
 }
+
+func (s strset) join(sep string) string { return strings.Join(s.sorted(), sep) }

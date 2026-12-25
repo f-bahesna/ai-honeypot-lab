@@ -9,6 +9,7 @@ Short theory per module. Each bullet is one idea.
 - High-interaction: a real OS the attacker can use. Rich data, but a real compromise you must contain.
 - Value: very few false alarms, early warning, and real attacker input (usernames, commands, tools).
 - Typical flow: scan for open ports, grab the banner, try default credentials, run a download command.
+- Canary (or honeytoken): a fake secret left where a thief will find it. Nobody has a reason to use it, so one use is proof, not a guess.
 - A honeypot does not stop attacks. It tells you they are happening.
 
 ## 2. State change detection

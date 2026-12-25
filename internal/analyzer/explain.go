@@ -80,6 +80,14 @@ func (Mock) Explain(_ context.Context, inc Incident) (Explanation, error) {
 		sum = fmt.Sprintf("Address %s attacked %s, and %s second(s) later high-risk files changed there: %s.",
 			f["remote_ip"], f["agent_id"], f["gap_seconds"], strings.ReplaceAll(f["paths"], ",", ", "))
 		why = "Each signal alone is common. Together, in this order and this close in time, they are the classic pattern of a break-in followed by persistence."
+	case RuleCanaryUsed:
+		sum = fmt.Sprintf("Address %s logged in on %s with a password that exists only in the fake /.env file", f["used_by"], f["agent_id"])
+		if f["taken_by"] != "" {
+			sum += ", downloaded by " + f["taken_by"]
+		}
+		sum += ". The login was rejected."
+		why = "Nobody can guess this password, so this is not a false alarm: someone stole a file and is now using what was inside. " +
+			"The same person will try stolen passwords on real servers too."
 	default:
 		return Explanation{}, fmt.Errorf("mock: no template for rule %q", inc.Rule)
 	}

@@ -18,6 +18,7 @@
 | Untrusted input | Control characters stripped, every text field length-capped, IDs validated by strict patterns and never auto-fixed. | `internal/events` | `event_test.go` |
 | Slow or large requests | Read-header, read, write and idle timeouts, 16 KiB header cap, 1 MiB body cap, 100 events per batch, 500 rows per query. | `cmd/api`, `internal/api` | `api_test.go` (413 and 400 cases) |
 | No credential capture | Honeypots store the username and the password **length**, never the password. A real person who typed the wrong host would otherwise leak a real password. The login body is checked for attack patterns, but only the name of the matching rule is saved. | `internal/honeypot` | `http_test.go`, `ssh_test.go` |
+| Canary passwords | The fake `/.env` is made up and its password opens nothing: every login is still rejected. Only the 8-character ID is logged. The signing key is `lab-data/canary.key` (`0600`). | `internal/honeypot/canary.go` | `canary_test.go`, `ssh_test.go`, `main_test.go` |
 | Honeypot resource limits | SSH: max 64 connections, 30 s per connection, 6 auth tries. HTTP: 8 KiB body and header caps, timeouts. Excess connections are dropped without events. | `internal/honeypot` | `ssh_test.go` |
 | No execution | The SSH honeypot rejects every login, so no session or shell ever exists. The HTTP honeypot only reads and records. | `internal/honeypot` | `ssh_test.go` |
 | Private event files | `lab-data/` is created `0700`, `events.jsonl` `0600`, and both are git-ignored. | `cmd/honeypot-agent` | `main_test.go` |
