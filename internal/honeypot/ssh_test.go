@@ -71,7 +71,7 @@ func TestSSH_RecordsAndRejectsLogins(t *testing.T) {
 		methods[e.Attributes["method"]] = e
 	}
 	pw := methods["password"]
-	if pw.Attributes["username"] != "root" || pw.Attributes["password_len"] != "6" || pw.Attributes["client_version"] != "SSH-2.0-libssh_0.9.6" {
+	if pw.Attributes["username"] != "root" || pw.Attributes["password_len"] != "6" || pw.Attributes["attack"] != "T1110" || pw.Attributes["client_version"] != "SSH-2.0-libssh_0.9.6" {
 		t.Errorf("password event attrs %v", pw.Attributes)
 	}
 	if pk := methods["publickey"]; pk.Attributes["key_type"] != "ssh-ed25519" || !strings.HasPrefix(pk.Attributes["key_fingerprint"], "SHA256:") {
@@ -175,7 +175,7 @@ func TestSSH_CanaryPasswordUsed(t *testing.T) {
 		t.Fatal("a canary password must not open anything")
 	}
 	auth := byType(mem.Events(), events.TypeHoneypotAuthAttempt)
-	if len(auth) != 1 || auth[0].Severity != events.SeverityCritical || auth[0].Attributes["indicator"] != events.IndicatorCanaryUsed || auth[0].Attributes["canary_id"] != id {
+	if len(auth) != 1 || auth[0].Severity != events.SeverityCritical || auth[0].Attributes["indicator"] != events.IndicatorCanaryUsed || auth[0].Attributes["canary_id"] != id || auth[0].Attributes["attack"] != "T1078" {
 		t.Fatalf("events %+v", auth)
 	}
 }

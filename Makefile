@@ -90,7 +90,7 @@ intel-update: ## Download the current CISA KEV list to lab-data/kev.json (public
 
 report: ## Incidents found by rules and explained by the AI helper (admin token; SINCE=6h to narrow)
 	@curl -fsS -H "Authorization: Bearer $${API_ADMIN_TOKEN}" "http://127.0.0.1:$${API_HOST_PORT:-8080}/v1/report?since=$${SINCE:-24h}" \
-	  | jq -r '"\(.incidents | length) incident(s) from \(.events_analyzed) events, explained by \(.provider)\n", (.incidents[] | "[\(.severity | ascii_upcase)] \(.title)\n  What: \(.ai.summary)\n  Why:  \(.ai.why_it_matters)\n  Do:\n\(.recommended_actions | map("    - " + .) | join("\n"))\n  AI status: \(.ai.status)\(if .ai.note then " (" + .ai.note + ")" else "" end), evidence: \(.evidence_event_ids | length) event(s)\n"), .notice'
+	  | jq -r '"\(.incidents | length) incident(s) from \(.events_analyzed) events, explained by \(.provider)\n", (.incidents[] | "[\(.severity | ascii_upcase)] \(.title)\n  What: \(.ai.summary)\n  Why:  \(.ai.why_it_matters)\n\(if .attack_techniques then "  ATT&CK: " + (.attack_techniques | map("\(.id) \(.name // "")") | join(", ")) + "\n" else "" end)  Do:\n\(.recommended_actions | map("    - " + .) | join("\n"))\n  AI status: \(.ai.status)\(if .ai.note then " (" + .ai.note + ")" else "" end), evidence: \(.evidence_event_ids | length) event(s)\n"), .notice'
 
 agent-rotate: ## Give agent AGENT (default honeypot-01) a new token; the old one stops working
 	@curl -fsS -X POST -H "Authorization: Bearer $${API_ADMIN_TOKEN}" \

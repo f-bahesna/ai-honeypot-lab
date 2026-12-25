@@ -10,6 +10,8 @@ Short theory per module. Each bullet is one idea.
 - Value: very few false alarms, early warning, and real attacker input (usernames, commands, tools).
 - Typical flow: scan for open ports, grab the banner, try default credentials, run a download command.
 - Canary (or honeytoken): a fake secret left where a thief will find it. Nobody has a reason to use it, so one use is proof, not a guess.
+- Signature: a pattern that names a known attack. Keeping signatures in a data file lets people add one without changing the program; Sigma and CrowdSec do the same.
+- MITRE ATT&CK: a public list of attack techniques with IDs, so different tools and teams can name the same behavior the same way.
 - A honeypot does not stop attacks. It tells you they are happening.
 
 ## 2. State change detection

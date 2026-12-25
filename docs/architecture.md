@@ -93,4 +93,5 @@ Everything else (dashboards, multiple agent types, streaming) is out of scope.
 | Agent liveness | Agent pushes a heartbeat; server computes status on read | Server polls agents: needs a way into every agent network, which is exactly what attackers want. A background "mark offline" job: one more moving part, and the stored status would go stale. |
 | Dashboard | 3 static files served by the API, plain JS, same admin token | A frontend framework and build step: much more code to secure for 3 tables. |
 | AI | Rules decide, LLM explains | LLM decides: not repeatable and can be steered by attacker text inside events (prompt injection). |
-| Dependencies | Go standard library + one Postgres driver | Web framework / ORM: nothing in this lab needs them. |
+| Attack signatures | Own small YAML format, embedded, extended with `HONEYPOT_RULES` | Full Sigma support: made for log searches in a SIEM, needs field mappings and a condition language this lab does not use. |
+| Dependencies | Go standard library, a Postgres driver, a YAML parser, `x/crypto` for SSH, the Anthropic SDK | Web framework / ORM: nothing in this lab needs them. |

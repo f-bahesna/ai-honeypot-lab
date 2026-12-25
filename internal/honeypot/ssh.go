@@ -50,9 +50,10 @@ func (s *SSH) config() *ssh.ServerConfig {
 			attrs := s.connAttrs(c)
 			attrs["method"] = "password"
 			attrs["password_len"] = strconv.Itoa(len(pw)) // never the password itself
+			attrs["attack"] = events.AttackBruteForce
 			sev, summary := events.SeverityMedium, "SSH password attempt user="+c.User()
 			if id, ok := s.Canary.Find(string(pw)); ok {
-				attrs["indicator"], attrs["canary_id"] = events.IndicatorCanaryUsed, id
+				attrs["indicator"], attrs["canary_id"], attrs["attack"] = events.IndicatorCanaryUsed, id, events.AttackValidAccounts
 				sev, summary = events.SeverityCritical, events.IndicatorCanaryUsed+": "+summary
 			}
 			s.Rec.Record(events.TypeHoneypotAuthAttempt, sev, "honeypot:ssh", summary, attrs)

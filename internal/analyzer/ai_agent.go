@@ -87,7 +87,7 @@ func aiAgents(evs []store.StoredEvent) []Incident {
 			sev = events.SeverityCritical
 		}
 		ip, agent := group[0].Attributes["remote_ip"], group[0].AgentID
-		out = append(out, newIncident(RuleAIAgent, key, group, sev,
+		inc := newIncident(RuleAIAgent, key, group, sev,
 			fmt.Sprintf("Address %s attacks %s like an AI agent (%s confidence)", ip, agent, confidence),
 			map[string]string{
 				"agent_id": agent, "remote_ip": ip, "signals": signals.join(","), "tools": tools.join(","),
@@ -97,7 +97,14 @@ func aiAgents(evs []store.StoredEvent) []Incident {
 				"Expect fast follow-up: an AI agent tries the next idea without a break, so act on this first.",
 				"Search your real servers' logs for " + ip + " and for the same User-Agent.",
 				"Block the address at the firewall if it is external.",
-			}))
+			})
+		// The User-Agent alone also says "uses AI", but no single event does.
+		ids := strset{events.AttackAI: true}
+		for _, t := range inc.Techniques {
+			ids.add(t.ID)
+		}
+		inc.Techniques = techniques(ids)
+		out = append(out, inc)
 	}
 	return out
 }

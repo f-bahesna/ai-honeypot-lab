@@ -99,6 +99,8 @@ type Honeypot struct {
 	// HeartbeatInterval is how often the agent tells the API it is alive.
 	// The API calls it offline after 3 missed heartbeats.
 	HeartbeatInterval time.Duration
+	// RulesFile adds attack signatures to the built-in ones. Empty: built-in only.
+	RulesFile string
 }
 
 func (h Honeypot) EventsFile() string   { return filepath.Join(h.DataDir, "events.jsonl") }
@@ -111,10 +113,11 @@ func (h Honeypot) OffsetFile() string   { return filepath.Join(h.DataDir, "shipp
 // LoadHoneypot reads honeypot agent settings.
 func LoadHoneypot(getenv func(string) string) (Honeypot, error) {
 	cfg := Honeypot{
-		AgentID:  envOr(getenv, "AGENT_ID", "honeypot-01"),
-		SSHAddr:  envOr(getenv, "HONEYPOT_SSH_ADDR", "127.0.0.1:2222"),
-		HTTPAddr: envOr(getenv, "HONEYPOT_HTTP_ADDR", "127.0.0.1:8081"),
-		DataDir:  filepath.Clean(envOr(getenv, "LAB_DATA_DIR", "lab-data")),
+		AgentID:   envOr(getenv, "AGENT_ID", "honeypot-01"),
+		SSHAddr:   envOr(getenv, "HONEYPOT_SSH_ADDR", "127.0.0.1:2222"),
+		HTTPAddr:  envOr(getenv, "HONEYPOT_HTTP_ADDR", "127.0.0.1:8081"),
+		DataDir:   filepath.Clean(envOr(getenv, "LAB_DATA_DIR", "lab-data")),
+		RulesFile: getenv("HONEYPOT_RULES"),
 	}
 	if !events.ValidAgentID(cfg.AgentID) {
 		return Honeypot{}, fmt.Errorf("AGENT_ID %q: 3-64 chars, lowercase letters, digits, dash", cfg.AgentID)

@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ const loginPage = `<!doctype html><html><head><title>Admin Login</title></head><
 type HTTP struct {
 	Rec    *events.Recorder
 	Canary *Canary // nil: /.env answers 404 like any unknown path
+	Rules  Rules   // nil: the built-in rules
 }
 
 // Handler returns the honeypot handler. It deliberately does not use
@@ -36,6 +38,10 @@ type HTTP struct {
 func (h *HTTP) Handler() http.Handler { return http.HandlerFunc(h.serve) }
 
 func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
+	rules := h.Rules
+	if rules == nil {
+		rules = DefaultRules()
+	}
 	w.Header().Set("Server", fakeServer)
 	r.Body = http.MaxBytesReader(w, r.Body, maxHTTPBody)
 
@@ -51,24 +57,25 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 
 	raw, _ := io.ReadAll(r.Body)
 	body := decode(string(raw))
-	ind := Classify(r.URL.Path + "?" + query + " " + body + " " + r.UserAgent())
+	ind := rules.Classify(r.URL.Path + "?" + query + " " + body + " " + r.UserAgent())
 	if ind.Name == "" {
-		if hdr, name := ClassifyHeaders(r.Header); hdr.Name != "" {
+		if hdr, name := rules.ClassifyHeaders(r.Header); hdr.Name != "" {
 			ind = hdr
 			attrs["indicator_header"], attrs["header_value"] = name, strings.Join(r.Header[name], ", ")
 		}
 	}
 	if h.Canary != nil && r.URL.Path == agentCheckPath && ind.Severity.Rank() < events.SeverityHigh.Rank() {
-		ind = Indicator{Name: events.IndicatorAIBait, Type: events.TypeHoneypotConnection, Severity: events.SeverityHigh}
+		ind = Indicator{Name: events.IndicatorAIBait, Type: events.TypeHoneypotConnection, Severity: events.SeverityHigh, Attack: []string{events.AttackAI}}
 	}
 	_, basicPw, _ := r.BasicAuth()
 	if id, ok := h.Canary.Find(query + " " + body + " " + basicPw); ok {
-		ind = Indicator{Name: events.IndicatorCanaryUsed, Type: events.TypeHoneypotAuthAttempt, Severity: events.SeverityCritical}
+		ind = Indicator{Name: events.IndicatorCanaryUsed, Type: events.TypeHoneypotAuthAttempt, Severity: events.SeverityCritical, Attack: []string{events.AttackValidAccounts}}
 		attrs["canary_id"] = id
 	}
 	if ind.Name != "" {
 		attrs["indicator"] = ind.Name
 	}
+	techniques := ind.Attack
 
 	if r.Method == http.MethodPost && r.URL.Path == "/login" {
 		form, _ := url.ParseQuery(string(raw)) // keeps the pairs it can read
@@ -76,6 +83,10 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 		attrs["username"] = user
 		attrs["password_len"] = strconv.Itoa(len(form.Get("password")))
 		// The body is classified but never recorded: it holds the password.
+		if ind.Name != events.IndicatorCanaryUsed {
+			techniques = append(slices.Clone(techniques), events.AttackBruteForce)
+		}
+		attrs["attack"] = attackAttr(techniques...)
 		sev, summary := events.SeverityMedium, "HTTP login attempt user="+user
 		if ind.Name != "" {
 			summary = ind.Name + ": " + summary
@@ -96,6 +107,10 @@ func (h *HTTP) serve(w http.ResponseWriter, r *http.Request) {
 		var password string
 		password, attrs["canary_id"] = h.Canary.New()
 		bait = envFile(password)
+		techniques = append(slices.Clone(techniques), events.AttackCredentialsInFile)
+	}
+	if len(techniques) > 0 {
+		attrs["attack"] = attackAttr(techniques...)
 	}
 	summary := "HTTP " + r.Method + " " + r.URL.Path
 	if ind.Name != "" {

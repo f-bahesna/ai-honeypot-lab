@@ -420,3 +420,29 @@ func TestCorrelate_CanaryUsed(t *testing.T) {
 		t.Errorf("late %+v %q", late.Facts, ex.Summary)
 	}
 }
+
+func TestCorrelate_AttackTechniques(t *testing.T) {
+	evs := []store.StoredEvent{
+		hp(events.TypeHoneypotCommand, events.SeverityHigh, 0, "192.0.2.5", "attack", "T1190,T1059", "user_agent", "HexStrike-HTTP-Framework/1.0"),
+		hp(events.TypeHoneypotAuthAttempt, events.SeverityMedium, time.Second, "192.0.2.5", "attack", "T1110,<script>,T9999"),
+		ev("honeypot-01", events.TypeFileCreated, events.SeverityHigh, time.Minute, map[string]string{"path": "shell.php"}),
+	}
+	r := byRule(Correlate(evs))
+	for rule, want := range map[string]string{
+		RuleHoneypotAttacker: "T1059 T1110 T1190 T9999",
+		RuleAttackThenChange: "T1059 T1110 T1190 T9999",
+		RuleAIAgent:          "T1059 T1110 T1190 T1588.007 T9999",
+		RuleFileTamper:       "",
+	} {
+		var ids []string
+		for _, tech := range r[rule].Techniques {
+			ids = append(ids, tech.ID)
+		}
+		if got := strings.Join(ids, " "); got != want {
+			t.Errorf("%s: %q want %q", rule, got, want)
+		}
+	}
+	if first := r[RuleHoneypotAttacker].Techniques[0]; first.Name != "Command and Scripting Interpreter" {
+		t.Errorf("name %q", first.Name)
+	}
+}
