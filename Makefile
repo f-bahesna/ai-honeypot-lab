@@ -26,6 +26,10 @@ lint: ## gofmt check + go vet
 	@test -z "$$(gofmt -l .)" || (gofmt -l . && echo "run: gofmt -w ." && exit 1)
 	go vet ./...
 
+.PHONY: vuln
+vuln: ## Check the code and its libraries for known vulnerabilities (reads vuln.go.dev)
+	go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
 build: ## Build binaries into ./bin
 	go build -o bin/ ./cmd/...
 
